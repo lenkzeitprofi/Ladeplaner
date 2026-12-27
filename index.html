@@ -49,6 +49,10 @@ p{margin:0}
 /* Fahrzeugwahl */
 .vehs{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px}
 .vehs button{display:flex;flex-direction:column;align-items:flex-start;text-align:left;font:700 .98rem var(--body);color:var(--fg);background:var(--bg);border:1.5px solid var(--line);border-radius:8px;padding:10px 12px;cursor:pointer}
+.lpbox{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr);gap:8px 16px;align-items:center;background:var(--soft);border-radius:8px;padding:10px 12px}
+@media (max-width:640px){.lpbox{grid-template-columns:minmax(0,1fr)}.vehs{grid-template-columns:1fr 1fr!important}
+  #secTbl thead{display:none}#secTbl tr{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:9px 0;border-bottom:1px solid var(--line)}#secTbl td{border:0;padding:0 2px}
+  #secTbl td[data-l]::before{content:attr(data-l) " ";color:var(--muted);font-family:var(--body)}#secTbl td:nth-child(7){grid-row:1;grid-column:2}#secTbl td:nth-child(4),#secTbl td:nth-child(5),#secTbl td:nth-child(6){grid-column:1/-1}}
 .vehs button small{font:500 .78rem var(--body);color:var(--muted)}
 .vehs button[aria-pressed="true"]{border-color:var(--brand);box-shadow:inset 0 0 0 1px var(--brand);background:color-mix(in srgb,var(--brand) 10%,var(--surface))}
 details.more>summary{cursor:pointer;font-weight:600;color:var(--brand)}
@@ -140,14 +144,15 @@ td.n{font-family:var(--mono);white-space:nowrap}
 <body>
 <main>
   <header>
-    <span class="name">Lade<b>planer</b> · Prototyp Stufe 3</span>
+    <span class="name">Lade<b>planer</b> · Version 1.1</span>
     <h1>Beladen, sichern, im Fahrtest prüfen</h1>
     <p class="muted small" style="max-width:74ch;margin-top:4px">Erst beladen: Ladegut aufladen, verschieben und stapeln. Dann sichern: Gurte über die Ladung legen. Zum Schluss im 3D-Fahrtest ansehen, was bei einer Vollbremsung passiert. Achslasten und Niederzurren nach VDI 2700 oder DIN EN 12195-1 rechnen sofort mit.</p>
   </header>
 
   <section class="panel">
-    <h2>Fahrzeug</h2>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><h2>Fahrzeug</h2><button class="btn sm" id="undo" hidden>↶ Rückgängig</button></div>
     <div class="vehs" id="vehs"></div>
+    <div class="lpbox"><label class="field">Zurrpunkte<select id="lpSel"></select></label><p class="small" id="lpInfo"></p></div>
     <details class="more"><summary>Fahrzeugdaten anpassen</summary>
       <p class="small muted" style="margin-bottom:10px">Die Werte sind typische Beispielwerte. Für ein echtes Fahrzeug die Angaben aus Zulassung, Wiegung und Herstellerunterlagen eintragen. Massen in t, Längen in m.</p>
       <div class="grid" id="vehForm"></div>
@@ -196,7 +201,8 @@ td.n{font-family:var(--mono);white-space:nowrap}
       <label class="field">Direktzurren: Zurrkraft LC<select id="lc"><option value="2000">2.000 daN</option><option value="2500">2.500 daN</option><option value="4000">4.000 daN</option></select></label>
       <label class="field">Stirnwand<select id="body"><option value="L">Code L: 40 % Nutzlast, max. 5.000 daN</option><option value="XL">Code XL: 50 % Nutzlast</option><option value="none">nicht berücksichtigen</option></select></label>
     </div>
-    <label class="check"><input type="checkbox" id="arm"> Antirutschmatten unter allem Ladegut (μ 0,6)</label>
+    <label class="check"><input type="checkbox" id="arm"> Antirutschmatten unter allem Ladegut (μ 0,6, nur auf sauberer, trockener Ladefläche)</label>
+    <label class="check" id="armLBox"><input type="checkbox" id="armL"> Matten auch zwischen gestapelten Lagen</label>
     <div class="btns"><button class="btn primary" id="auto">Automatisch sichern</button><button class="btn sm danger" id="noStraps">Alle Gurte und Zurrungen entfernen</button></div>
     <p class="small muted" id="toolHelp"></p>
   </section>
@@ -251,23 +257,60 @@ td.n{font-family:var(--mono);white-space:nowrap}
 
 <script>
 "use strict";
-/* ===== Beispielfahrzeuge (typische Werte, anpassbar). Längen in m, Massen in t ===== */
+/* ===== Fahrzeuge =====
+   Maße, Leergewichte und Achsabstände sind typische Beispielwerte (anpassbar). Längen in m, Massen in t, L/W in cm.
+   kind: solo = Lkw, semi = Sattelzug, trailer = Drehschemelanhänger, tandem = Zentralachsanhänger
+   box:  Kofferaufbau mit festen Wänden · open: ohne Dach und Plane · hw: Höhe der Stirnwand in m
+   rear: Achszahl und Achsabstand des hinteren Aggregats · lps: wählbare Zurrpunkt-Ausrüstung (siehe LPS) */
 const VEH={
-  semi:{name:"Sattelzug 40 t",sub:"Auflieger 13,62 m",kind:"semi",L:1362,W:248,
-    p:{kp:1.6,la:7.7,wbT:3.6,lead:0.6,eF:5.2,eR:2.3,eK:1.5,eA:5.0,maxF:7.5,maxR:11.5,maxA:24,gvw:40,minShare:25,H:2.7,lp:0.5,lpLC:2000}},
-  solo18:{name:"Lkw 18 t",sub:"2 Achsen, Ladefläche 7,20 m",kind:"solo",L:720,W:248,
-    p:{off:0.7,wb:5.6,eF:4.3,eR:3.2,maxF:7.5,maxR:11.5,gvw:18,minShare:25,H:2.5,lp:0.5,lpLC:2000}},
-  solo12:{name:"Lkw 12 t",sub:"2 Achsen, Ladefläche 6,10 m",kind:"solo",L:610,W:244,
-    p:{off:0.65,wb:4.6,eF:3.2,eR:2.4,maxF:4.8,maxR:8.2,gvw:12,minShare:25,H:2.3,lp:0.5,lpLC:1000}}
+  p35:{name:"Pritsche 3,5 t",sub:"Transporter, offen, 3,40 m",kind:"solo",L:340,W:203,open:true,body:"none",deck:0.95,wr:0.35,lps:["n35"],
+    p:{off:1.35,wb:3.665,eF:1.3,eR:0.85,maxF:1.85,maxR:2.25,gvw:3.5,minShare:25,H:2.2,hw:0.4}},
+  solo75:{name:"Lkw 7,5 t Plane",sub:"2 Achsen, 6,10 m",kind:"solo",L:610,W:248,deck:1.05,wr:0.42,lps:["n75"],
+    p:{off:0.6,wb:4.22,eF:2.4,eR:2.0,maxF:3.4,maxR:5.0,gvw:7.49,minShare:25,H:2.3,hw:2.3}},
+  box75:{name:"Lkw 7,5 t Koffer",sub:"2 Achsen, 6,10 m",kind:"solo",L:610,W:246,box:true,deck:1.05,wr:0.42,lps:["box"],
+    p:{off:0.6,wb:4.22,eF:2.5,eR:2.3,maxF:3.4,maxR:5.0,gvw:7.49,minShare:25,H:2.3,hw:2.3}},
+  solo12:{name:"Lkw 12 t Plane",sub:"2 Achsen, 6,10 m",kind:"solo",L:610,W:248,deck:1.1,wr:0.45,lps:["n12","sm11"],
+    p:{off:0.65,wb:4.6,eF:3.2,eR:2.4,maxF:4.8,maxR:8.2,gvw:12,minShare:25,H:2.3,hw:2.3}},
+  solo18:{name:"Lkw 18 t Plane",sub:"2 Achsen, 7,20 m",kind:"solo",L:720,W:248,deck:1.15,wr:0.5,lps:["n40"],
+    p:{off:0.7,wb:5.6,eF:4.3,eR:3.2,maxF:7.5,maxR:11.5,gvw:18,minShare:25,H:2.5,hw:2.5}},
+  solo26:{name:"Lkw 26 t Plane",sub:"3 Achsen, 7,30 m",kind:"solo",L:730,W:248,rear:[2,1.35],deck:1.15,wr:0.5,lps:["n40"],
+    p:{off:1.1,wb:5.475,eF:5.4,eR:5.6,maxF:7.5,maxR:19,gvw:26,minShare:25,H:2.6,hw:2.6}},
+  drawbar:{name:"Anhänger 18 t",sub:"Drehschemel, 7,10 m",kind:"trailer",L:710,W:248,deck:1.2,wr:0.5,lps:["n40"],
+    p:{off:-1.1,wb:4.87,eF:2.15,eR:2.02,maxF:9,maxR:9,gvw:18,minShare:0,H:2.6,hw:2.6}},
+  tandem:{name:"Tandemanhänger 18 t",sub:"Zentralachse, 7,30 m",kind:"tandem",L:730,W:248,rear:[2,1.81],deck:1.2,wr:0.5,lps:["n40"],
+    p:{off:2.32,wb:5.975,eF:0.2,eR:4.63,maxF:1.0,maxR:18,gvw:18,minShare:0,H:2.65,hw:2.65}},
+  semi:{name:"Sattelzug Plane 40 t",sub:"Curtainsider, 13,62 m",kind:"semi",L:1362,W:248,deck:1.22,wr:0.5,lps:["n40","koegel","krone"],
+    p:{kp:1.6,la:7.7,wbT:3.6,lead:0.6,eF:5.2,eR:2.3,eK:1.5,eA:5.0,maxF:7.5,maxR:11.5,maxA:24,gvw:40,minShare:25,H:2.7,hw:2.7}},
+  flat:{name:"Sattelzug offen 40 t",sub:"Pritsche Baustoffe, 13,48 m",kind:"semi",L:1348,W:248,open:true,deck:1.25,wr:0.5,lps:["n40"],
+    p:{kp:1.6,la:7.7,wbT:3.6,lead:0.6,eF:5.2,eR:2.3,eK:1.6,eA:5.1,maxF:7.5,maxR:11.5,maxA:24,gvw:40,minShare:25,H:2.7,hw:1.6}},
+  reefer:{name:"Sattelzug Kühlkoffer 40 t",sub:"Koffer, 13,35 m",kind:"semi",L:1335,W:246,box:true,deck:1.22,wr:0.5,lps:["box"],
+    p:{kp:1.6,la:7.7,wbT:3.6,lead:0.6,eF:5.2,eR:2.3,eK:2.2,eA:5.8,maxF:7.5,maxR:11.5,maxA:24,gvw:40,minShare:25,H:2.6,hw:2.6}}
 };
+/* ===== Zurrpunkte =====
+   Normwerte sind Mindestwerte, für ein echtes Fahrzeug gilt das Schild an der Ladefläche.
+   n fehlt: Mindestausrüstung nach Norm, erster Zurrpunkt höchstens 50 cm von der Stirnwand, Abstand höchstens 120 cm.
+   raster: Lochraster in cm · perM: höchste Summe je Meter Außenrahmen in daN · LC 0: keine genormten Zurrpunkte */
+const EN="DIN EN 12640 (Mindestwerte)";
+const LPS={
+  n35:{name:"Norm-Mindestausrüstung",LC:400,min:3,src:"DIN 75410-1 (Mindestwert). 400 daN nennt auch Mercedes-Benz in der Betriebsanleitung für die Sprinter-Pritsche bis 3,5 t."},
+  n75:{name:"Norm-Mindestausrüstung",LC:800,src:EN+", über 3,5 t bis 7,5 t."},
+  n12:{name:"Norm-Mindestausrüstung",LC:1000,src:EN+", über 7,5 t bis 12 t."},
+  n40:{name:"Norm-Mindestausrüstung",LC:2000,src:EN+", über 12 t."},
+  sm11:{name:"Schwarzmüller Plateauaufbau, 11 Paar",LC:1000,n:11,src:"Anzahl: Schwarzmüller, Plateauaufbau mittlere Baureihe (6,10 m). Zurrkraft dort nicht genannt, daher Mindestwert nach DIN EN 12640."},
+  koegel:{name:"Kögel Zurrbügel, 13 Paar",LC:2500,n:13,src:"Ausstattungsliste eines Kögel 3-Achs-Sattelanhängers: 13 Paar Zurrbügel, ca. 2.500 kg je Ring. Ältere Fahrzeuge können weniger haben."},
+  krone:{name:"Krone Multi Lock, Lochrahmen",LC:2000,raster:10,perM:8000,src:"Krone Betriebsanleitung Profi Liner: Zurrlöcher alle 100 mm, 2.000 daN je Loch, höchstens 8.000 daN je Meter."},
+  box:{name:"Koffer, keine genormten Zurrpunkte",LC:0,src:"Für Kofferaufbauten schreibt keine Norm Zurrpunkte vor. Hat dein Fahrzeug welche, Anzahl und Belastbarkeit laut Schild unter „Fahrzeugdaten anpassen“ eintragen."}
+};
+const F_LP=[["hw","Höhe der Stirnwand"],["L","Innenlänge Ladefläche"],["W","Innenbreite Ladefläche"],["lpn","Zurrpunkt-Paare (Anzahl)"],["lpLC","Belastbarkeit je Zurrpunkt (daN)"]];
+const F_AX=[["wb","Radstand (bis Mitte Aggregat)"],["eF","Leergewicht Vorderachse"],["eR","Leergewicht Hinterachse"],["maxF","Zul. Vorderachslast"],["maxR","Zul. Hinterachslast"],["gvw","Zul. Gesamtgewicht"]];
 const FIELDS={
-  solo:[["off","Vorderachse bis Ladeflächenbeginn"],["wb","Radstand"],["eF","Leergewicht Vorderachse"],["eR","Leergewicht Hinterachse"],
-        ["maxF","Zul. Vorderachslast"],["maxR","Zul. Hinterachslast"],["gvw","Zul. Gesamtgewicht"],["minShare","Mindestlast Lenkachse (% vom Gesamtgewicht)"],
-        ["H","Innenhöhe Laderaum"],["lp","Abstand der Zurrpunkte"],["lpLC","Belastbarkeit je Zurrpunkt (daN)"]],
+  solo:[["off","Vorderachse bis Ladeflächenbeginn"],...F_AX,["minShare","Mindestlast Lenkachse (% vom Gesamtgewicht)"],["H","Innenhöhe Laderaum"],...F_LP],
+  trailer:[...F_AX,["H","Innenhöhe Laderaum"],...F_LP],
+  tandem:[["off","Zugöse bis Ladeflächenbeginn"],["wb","Zugöse bis Mitte Aggregat"],["eF","Stützlast leer"],["eR","Leergewicht Aggregat"],["maxF","Zul. Stützlast"],["maxR","Zul. Aggregatlast"],["gvw","Zul. Gesamtgewicht"],["H","Innenhöhe Laderaum"],...F_LP],
   semi:[["kp","Königszapfen hinter Stirnwand"],["la","Königszapfen bis Mitte Aggregat"],["wbT","Radstand Zugmaschine"],["lead","Sattelvormaß"],
         ["eF","Zugmaschine leer, Vorderachse"],["eR","Zugmaschine leer, Antriebsachse"],["eK","Auflieger leer, Sattellast"],["eA","Auflieger leer, Aggregat"],
         ["maxF","Zul. Vorderachslast"],["maxR","Zul. Antriebsachslast"],["maxA","Zul. Aggregatlast"],["gvw","Zul. Gesamtgewicht"],["minShare","Mindestlast Antriebsachse (% vom Gesamtgewicht)"],
-        ["H","Innenhöhe Laderaum"],["lp","Abstand der Zurrpunkte"],["lpLC","Belastbarkeit je Zurrpunkt (daN)"]]
+        ["H","Innenhöhe Laderaum"],...F_LP]
 };
 const CARGO={
   euro:{name:"Europalette",l:120,w:80,h:100,m:600,mat:"euro",c:"var(--c-euro)"},
@@ -287,12 +330,11 @@ const MATS={
 };
 const FIDX={ply:0,alu:1,steel:2}, FNAME={ply:"Siebdruck",alu:"Aluminium",steel:"Stahlblech"};
 const G=9.81, RAD=Math.PI/180;
-const DIR_F={c:0.8,fs:1.25}, DIR_S={c:0.5,fs:1.1};  // vorne / seitlich und hinten (Straße, beide Verfahren)
 
 /* ===== Zustand ===== */
-const SECDEF={method:"vdi",kf:1.5,floor:"ply",cond:"clean",arm:false,stf:500,body:"L",tool:"tie",lc:2500};
+const SECDEF={method:"vdi",kf:1.5,floor:"ply",cond:"clean",arm:false,armL:false,stf:500,body:"L",tool:"tie",lc:2500};
 const SIMDEF={scen:"brake",v0:50,slow:false,view:"persp"};
-let S={veh:"semi",over:{},items:[],straps:[],lash:[],sel:null,selStrap:null,selLash:null,ctype:"euro",seq:1,mode:"load",sec:{...SECDEF},sim:{...SIMDEF}};
+let S={veh:"semi",over:{},lps:{},items:[],straps:[],lash:[],sel:null,selStrap:null,selLash:null,ctype:"euro",seq:1,mode:"load",sec:{...SECDEF},sim:{...SIMDEF}};
 let firstRun=true;
 try{
   const s=JSON.parse(localStorage.getItem("ladeplaner-v2")||"null");
@@ -302,13 +344,21 @@ try{
       S.items=o.items.map(i=>({id:i.id,type:i.type,l:i.l,w:i.w,x:i.x,y:i.y,mat:CARGO[i.type].mat,layers:[{m:i.m,h:CARGO[i.type].h}]}))}}
 }catch(e){}
 if(!Array.isArray(S.lash))S.lash=[];
+if(!S.lps)S.lps={};
+for(const k in S.over)delete S.over[k].lp;   // alter Wert „Abstand der Zurrpunkte“, jetzt über die Anzahl
 const save=()=>{try{localStorage.setItem("ladeplaner-v2",JSON.stringify(S))}catch(e){}};
 const $=id=>document.getElementById(id);
 const nf=(x,d=2)=>x.toLocaleString("de-DE",{minimumFractionDigits:d,maximumFractionDigits:d});
 const n0=x=>Math.round(x).toLocaleString("de-DE");
 function toast(m){const t=$("toast");t.textContent=m;t.hidden=false;clearTimeout(toast.h);toast.h=setTimeout(()=>t.hidden=true,2400)}
-const V=()=>VEH[S.veh];
-const P=()=>({...V().p,...(S.over[S.veh]||{})});
+const V=()=>{const v=VEH[S.veh],o=S.over[S.veh]||{};return{...v,L:o.L?Math.round(o.L*100):v.L,W:o.W?Math.round(o.W*100):v.W}};
+/* Zurrpunkt-Ausrüstung des Fahrzeugs: gewählter Satz, von Hand überschreibbar */
+function lpSet(){const v=V(),o=S.over[S.veh]||{},id=v.lps.includes(S.lps[S.veh])?S.lps[S.veh]:v.lps[0],q=LPS[id];
+  const LC=o.lpLC??q.LC,nNorm=Math.max(q.min||2,Math.ceil((v.L-100)/120)+1);
+  const own=o.lpn!=null,raster=own?0:q.raster||0,n=own?Math.round(o.lpn):raster?Math.floor((v.L-20)/raster)+1:q.n||(LC>0?nNorm:0);
+  return{id,q,LC,n:LC>0?n:0,raster,perM:q.perM||0,own:own||o.lpLC!=null}}
+const P=()=>{const l=lpSet();return{...V().p,...(S.over[S.veh]||{}),lpLC:l.LC,lpn:l.n,L:V().L/100,W:V().W/100}};
+const lpOut=()=>V().box?0:7;   // Zurrpunkte liegen ca. 7 cm außerhalb der Ladeflächenkante, im Koffer an der Wand
 const mass=it=>it.layers.reduce((s,l)=>s+l.m,0);
 const hgt=it=>it.layers.reduce((s,l)=>s+l.h,0);
 const no=it=>S.items.indexOf(it)+1;
@@ -319,15 +369,15 @@ function rng(nums){const a=[...nums].sort((x,y)=>x-y),out=[];let i=0;
 /* ===== Achslast-Modell: Last_i = leer_i + m · c_i(x), x = Schwerpunkt ab Stirnwand in m ===== */
 function model(){
   const v=V(),p=P();let axles,min;
-  if(v.kind==="solo"){
-    axles=[{name:"Vorderachse",short:"VA",pos:-p.off,empty:p.eF,max:p.maxF,c:x=>1-(x+p.off)/p.wb},
-           {name:"Hinterachse",short:"HA",pos:p.wb-p.off,empty:p.eR,max:p.maxR,c:x=>(x+p.off)/p.wb}];
-    min={i:0,share:p.minShare/100,label:"Lenkachse"};
+  if(v.kind!=="semi"){const [n,sp]=v.rear||[1,0],tr=v.kind==="trailer",td=v.kind==="tandem";
+    axles=[{name:td?"Stützlast an der Zugöse":"Vorderachse",short:td?"Zugöse":"VA",hitch:td,pos:-p.off,empty:p.eF,max:p.maxF,c:x=>1-(x+p.off)/p.wb},
+           {name:n>1?`Aggregat (${n} Achsen)`:"Hinterachse",short:n>1?"Aggregat":"HA",n,sp,pos:p.wb-p.off,empty:p.eR,max:p.maxR,c:x=>(x+p.off)/p.wb}];
+    min=tr||td?null:{i:0,share:p.minShare/100,label:"Lenkachse"};
   }else{
     const a=x=>(x-p.kp)/p.la, r=p.lead/p.wbT;
     axles=[{name:"Vorderachse",short:"VA",pos:p.kp+p.lead-p.wbT,empty:p.eF+p.eK*r,max:p.maxF,c:x=>(1-a(x))*r},
            {name:"Antriebsachse",short:"AA",pos:p.kp+p.lead,empty:p.eR+p.eK*(1-r),max:p.maxR,c:x=>(1-a(x))*(1-r)},
-           {name:"Aggregat (3 Achsen)",short:"Aggregat",pos:p.kp+p.la,empty:p.eA,max:p.maxA,c:a,tri:true}];
+           {name:"Aggregat (3 Achsen)",short:"Aggregat",pos:p.kp+p.la,empty:p.eA,max:p.maxA,c:a,n:3,sp:1.31}];
     min={i:1,share:p.minShare/100,label:"Antriebsachse"};
   }
   const E=axles.reduce((s,a)=>s+a.empty,0);
@@ -338,8 +388,8 @@ function maxMass(M,x){
   for(const a of M.axles){const c=a.c(x);
     if(c>1e-9)m=Math.min(m,(a.max-a.empty)/c);
     else if(c<-1e-9)m=Math.min(m,a.empty/(-c));}
-  const j=M.axles[M.min.i],cj=j.c(x),s=M.min.share;
-  if(cj-s<-1e-9)m=Math.min(m,(j.empty-s*M.E)/(s-cj));
+  if(M.min){const j=M.axles[M.min.i],cj=j.c(x),s=M.min.share;
+    if(cj-s<-1e-9)m=Math.min(m,(j.empty-s*M.E)/(s-cj))}
   return Math.max(0,m);
 }
 function cargo(){
@@ -374,27 +424,33 @@ function grid(type,m,h,z,fromRear,rows){
 }
 
 /* ===== Ladungssicherung ===== */
-function points(){const v=V(),sp=Math.max(20,P().lp*100),a=[];for(let x=sp/2;x<v.L;x+=sp)a.push(Math.round(x));return a}
+function points(){const v=V(),q=lpSet(),a=[];if(!q.n)return a;
+  if(q.raster){for(let x=10;x<=v.L-10;x+=q.raster)a.push(x);return a}
+  if(q.n===1)return[Math.round(v.L/2)];
+  const e=Math.min(50,v.L/(2*q.n));for(let i=0;i<q.n;i++)a.push(Math.round(e+i*(v.L-2*e)/(q.n-1)));return a}
 const crosses=(x,it)=>x>=it.x+8&&x<=it.x+it.l-8;   // Gurt liegt mindestens 8 cm innerhalb der Ladung
-function muOf(it){
-  if(S.sec.arm)return 0.6;
-  const r=MATS[it.mat]||MATS.euro,v=r[S.sec.method][FIDX[S.sec.floor]];
-  if(v==null)return null;
-  return S.sec.cond!=="clean"?Math.min(v,0.2):v;
-}
+/* Reibbeiwert Tabelle; nass oder verschmutzt höchstens 0,2 */
+function muTab(it){const v=(MATS[it.mat]||MATS.euro)[S.sec.method][FIDX[S.sec.floor]];
+  if(v==null)return S.sec.arm&&S.sec.cond!=="clean"?0.2:null;
+  return S.sec.cond!=="clean"?Math.min(v,0.2):v}
+/* Antirutschmatte: μ 0,6 nur auf sauberer, trockener Ladefläche und nur dort, wo die Matte liegt */
+const muOf=it=>S.sec.arm&&S.sec.cond==="clean"?0.6:muTab(it);
+const muLayer=it=>S.sec.arm&&S.sec.armL?0.6:muTab(it);   // zwischen gestapelten Lagen
 /* Nötige senkrechte Vorspannkraft Σ STF·sin α (daN), m in kg:
    DIN EN 12195-1:  Σ ≥ m·g·(c − μ)·fs / (2·μ)
    VDI 2700 Bl. 2:  Σ ≥ m·g·(c − μ)    / (k·μ)          */
-function reqF(M,mu,d){if(mu==null)return Infinity;const net=d.c-mu;if(net<=0||M<=0)return 0;if(mu<=0)return Infinity;
-  const W=M*G/10;return S.sec.method==="din"?W*net*d.fs/(2*mu):W*net/((+S.sec.kf||1.5)*mu)}
-const relief=(mu,fv)=>S.sec.method==="din"?2*mu*fv/DIR_F.fs:(+S.sec.kf||1.5)*mu*fv;
+/* Der Gurt läuft gespannt über die höchsten Kanten. Ladung, die darunter bleibt, berührt er nicht und sichert er nicht. */
 function strapInfo(st){
-  const v=V(),cr=S.items.filter(it=>crosses(st.x,it));
-  if(!cr.length)return{st,cr,a:0,fv:0};
-  const l=cr.reduce((a,b)=>b.y<a.y?b:a),r=cr.reduce((a,b)=>b.y+b.w>a.y+a.w?b:a);
-  // Zurrpunkte liegen ca. 7 cm außerhalb der Ladeflächenkante auf Bodenhöhe
-  const aL=Math.atan2(hgt(l),l.y+7)/RAD,aR=Math.atan2(hgt(r),v.W-(r.y+r.w)+7)/RAD,a=Math.min(aL,aR);
-  return{st,cr,a,fv:st.stf*Math.sin(a*RAD)};
+  const v=V(),o=lpOut(),un=S.items.filter(it=>crosses(st.x,it));
+  if(!un.length)return{st,cr:[],miss:[],hull:[],a:0,fv:0};
+  const pts=[{y:-o,z:0},...un.flatMap(it=>[{y:it.y,z:hgt(it),it},{y:it.y+it.w,z:hgt(it),it}]).sort((a,b)=>a.y-b.y||a.z-b.z),{y:v.W+o,z:0}],hull=[];
+  for(const c of pts){while(hull.length>1){const a=hull[hull.length-2],b=hull[hull.length-1];
+      if((b.y-a.y)*(c.z-b.z)-(b.z-a.z)*(c.y-b.y)>1e-6)hull.pop();else break}hull.push(c)}
+  const zAt=y=>{let z=0;for(let i=0;i+1<hull.length;i++){const a=hull[i],b=hull[i+1];if(y>=a.y-.01&&y<=b.y+.01)z=Math.max(z,b.y-a.y<.01?Math.max(a.z,b.z):a.z+(b.z-a.z)*(y-a.y)/(b.y-a.y))}return z};
+  const touch=it=>zAt(it.y)-hgt(it)<=1||zAt(it.y+it.w)-hgt(it)<=1;
+  const n=hull.length,ang=(p,q)=>Math.atan2(q.z-p.z,Math.abs(q.y-p.y))/RAD;
+  const a=Math.min(ang(hull[0],hull[1]),ang(hull[n-1],hull[n-2])),F=Math.min(st.stf,lpSet().LC);
+  return{st,cr:un.filter(touch),miss:un.filter(i=>!touch(i)),hull,a,F,fv:F*Math.sin(a*RAD)};
 }
 /* ===== Direktzurren: Diagonalzurren und Kopfschlinge =====
    Jeder Gurtstrang hält in Bewegungsrichtung u mit  LCe · (cos α·cos β + μ'·sin α)
@@ -411,7 +467,7 @@ const lashTitle=gm=>gm.L.type==="man"?manName(gm):LASHNAME[gm.L.type];
 function lashGeom(L){
   if(L.type==="man"){
     const v=V(),LCe=Math.min(L.lc,P().lpLC);
-    const nodes=L.nodes.map(n=>{if(n.p)return{t:"p",x:n.p[0],y:n.p[1]?v.W+7:-7,z:0};
+    const nodes=L.nodes.map(n=>{if(n.p)return{t:"p",x:n.p[0],y:n.p[1]?v.W+lpOut():-lpOut(),z:0};
       const it=S.items.find(i=>i.id===n.c[0]);if(!it)return null;const [x,y]=CORN(it)[n.c[1]];return{t:"c",it,x,y,z:Math.max(5,Math.min(L.z,hgt(it)))}});
     if(nodes.some(n=>!n))return null;
     const items=[...new Set(nodes.filter(n=>n.it).map(n=>n.it))],legs=[],lines=[];
@@ -420,12 +476,13 @@ function lashGeom(L){
     return{L,it:items[0],items,legs,LCe,lines,err:legs.length?null:"Der Gurt ist an keinem Zurrpunkt befestigt."};
   }
   const it=S.items.find(i=>i.id===L.item);if(!it)return null;
-  const v=V(),pts=points(),H=hgt(it),LCe=Math.min(L.lc,P().lpLC);
+  const v=V(),o=lpOut(),pts=points(),H=hgt(it),LCe=Math.min(L.lc,P().lpLC);
   const near=(t,ok)=>{const c=pts.filter(ok);return c.length?c.reduce((a,b)=>Math.abs(b-t)<Math.abs(a-t)?b:a):null};
+  if(!pts.length)return{L,it,items:[it],legs:[],LCe,lines:[],err:"Dieses Fahrzeug hat keine Zurrpunkte."};
   if(L.type==="diag"){
     const za=Math.min(H*0.6,150);
     const fx=near(it.x-80,x=>x<=it.x-30)??near(it.x,()=>true),rx=near(it.x+it.l+80,x=>x>=it.x+it.l+30)??near(it.x+it.l,()=>true);
-    const legs=[[it.x,it.y,fx,-7],[it.x,it.y+it.w,fx,v.W+7],[it.x+it.l,it.y,rx,-7],[it.x+it.l,it.y+it.w,rx,v.W+7]]
+    const legs=[[it.x,it.y,fx,-o],[it.x,it.y+it.w,fx,v.W+o],[it.x+it.l,it.y,rx,-o],[it.x+it.l,it.y+it.w,rx,v.W+o]]
       .map(([ax,ay,px,py])=>({a:{x:ax,y:ay,z:za},p:{x:px,y:py,z:0}}));
     return{L,it,items:[it],legs,LCe,lines:legs.map(l=>[l.p,l.a])};
   }
@@ -444,115 +501,165 @@ function lashGeom(L){
   const px=front?near(face+80,x=>x>=face+30):near(face-80,x=>x<=face-30);
   if(px==null)err="Kein passender Zurrpunkt für die Kopfschlinge.";
   if(err)return{L,it,items:blk,legs:[],LCe,lines:[],err};
-  const A0={x:face,y:y0,z:za},A1={x:face,y:y1,z:za},P0={x:px,y:-7,z:0},P1={x:px,y:v.W+7,z:0};
+  const A0={x:face,y:y0,z:za},A1={x:face,y:y1,z:za},P0={x:px,y:-o,z:0},P1={x:px,y:v.W+o,z:0};
   return{L,it,items:chain,face:blk,legs:[{a:A0,p:P0},{a:A1,p:P1}],LCe,lines:[[P0,A0],[A0,A1],[A1,P1]]};
 }
 function legCap(leg,u,muP,LCe){
   const vx=leg.p.x-leg.a.x,vy=leg.p.y-leg.a.y,vz=leg.a.z-leg.p.z,len=Math.hypot(vx,vy,vz);if(len<1)return 0;
   const h=-(vx*u[0]+vy*u[1])/len;return h<=0?0:LCe*(h+muP*Math.max(0,vz)/len);
 }
+/* ----- Formschluss: bis zu welcher Höhe ist ein Stapel abgestützt? -----
+   Eine Lage gilt als gehalten, wenn die Abstützung mindestens bis zu ihrer halben Höhe reicht. */
+const heldTo=(it,h)=>{let z=0;for(const L of it.layers){if(h>=z+L.h/2)z+=L.h;else break}return z};
+function supports(){
+  const v=V(),p=P(),wall=Math.round(p.hw*100),R={fwd:{},side:{},rear:{}},bd=v.body||S.sec.body;
+  const chain=(D,seed,touch)=>{const q=[];S.items.forEach(i=>{D[i.id]=seed(i)?heldTo(i,wall):0;if(D[i.id])q.push(i)});
+    while(q.length){const a=q.shift();for(const b of S.items){if(a===b||!touch(a,b)||Math.min(a.y+a.w,b.y+b.w)-Math.max(a.y,b.y)<10)continue;
+      const h=heldTo(b,D[a.id]);if(h>D[b.id]){D[b.id]=h;q.push(b)}}}};
+  chain(R.fwd,i=>bd!=="none"&&i.x<=2,(a,b)=>Math.abs(a.x+a.l-b.x)<=2);
+  // Seiten- und Rückwand zählen nur beim Koffer mit festen Wänden
+  chain(R.rear,i=>v.box&&i.x+i.l>=v.L-2,(a,b)=>Math.abs(b.x+b.l-a.x)<=2);
+  S.items.forEach(it=>{const [y0,y1,row]=crossRow(it);
+    const h=row.length>1?Math.min(...row.filter(o=>o!==it).map(hgt)):wall;
+    R.side[it.id]=v.box&&v.W-(y1-y0)<=8?heldTo(it,Math.min(h,wall)):0});
+  return R;
+}
+/* Querreihe aus seitlich anliegender Ladung */
+function crossRow(it){let y0=it.y,y1=it.y+it.w,grow=true;const row=[it];
+  while(grow){grow=false;for(const o of S.items){if(row.includes(o))continue;const ov=Math.min(o.x+o.l,it.x+it.l)-Math.max(o.x,it.x);
+    if(ov<it.l*.5)continue;if(Math.abs(o.y+o.w-y0)<=2){y0=o.y;row.push(o);grow=true}else if(Math.abs(o.y-y1)<=2){y1=o.y+o.w;row.push(o);grow=true}}}
+  return[y0,y1,row]}
+const DIRS=[{k:"fwd",name:"nach vorne",c:0.8,fs:1.25},{k:"side",name:"zur Seite",c:0.5,fs:1.1},{k:"rear",name:"nach hinten",c:0.5,fs:1.1}];
+/* Jedes Ladegut wird einzeln nachgewiesen: Gurte und Zurrungen zählen nur für Ladung, die sie wirklich berühren,
+   aufgeteilt nach Masse. Bei Stapeln wird zusätzlich jede Fuge zwischen den Lagen geprüft. */
 function analyzeSec(){
-  const items=S.items,sup=new Set(),din=S.sec.method==="din",kf=+S.sec.kf||1.5;
-  if(S.sec.body!=="none"){const q=items.filter(i=>i.x<=2);q.forEach(i=>sup.add(i.id));
-    while(q.length){const a=q.shift();for(const b of items){if(sup.has(b.id))continue;
-      if(Math.abs(a.x+a.l-b.x)<=2&&Math.min(a.y+a.w,b.y+b.w)-Math.max(a.y,b.y)>=10){sup.add(b.id);q.push(b)}}}}
+  const items=S.items,din=S.sec.method==="din",kf=+S.sec.kf||1.5,SP=supports(),bd=V().body||S.sec.body;
   const SI=S.straps.map(strapInfo),LG=S.lash.map(lashGeom).filter(Boolean);
+  const lpLC=P().lpLC,lk=l=>l.p.x+":"+l.p.y,cnt={};LG.forEach(x=>x.legs.forEach(l=>cnt[lk(l)]=(cnt[lk(l)]||0)+1));
+  const sumM=a=>a.reduce((s,i)=>s+mass(i),0),tieF=(mu,fv,fs)=>din?2*mu*fv/fs:kf*mu*fv;
+  const R={};
+  items.forEach(it=>{
+    const m=mass(it),H=hgt(it),mu0=muOf(it),muL=muLayer(it),noMu=mu0==null||(it.layers.length>1&&muL==null);
+    const straps=SI.filter(s=>s.cr.includes(it)),lash=LG.filter(x=>!x.err&&x.items.includes(it));
+    const fvi=straps.reduce((s,x)=>s+x.fv*m/sumM(x.cr),0),hasD=lash.some(x=>x.legs.length);
+    const walled=DIRS.every(d=>SP[d.k][it.id]>=H-.5);
+    // Direktzurrung wirkt auf eine Fuge nur, wenn der Gurt oberhalb davon angreift
+    const direct=(k,z,mu)=>lash.reduce((s,x)=>s+x.legs.reduce((q,l)=>{const f=u=>legCap(l,DIRV[u],din?mu*0.75:mu,Math.min(x.LCe,lpLC/cnt[lk(l)]));
+      return l.a.z>z?{fwd:q.fwd+f("fwd"),rear:q.rear+f("rear"),sp:q.sp+f("sp"),sn:q.sn+f("sn")}:q},{fwd:0,rear:0,sp:0,sn:0})[k]*m/sumM(x.items),0);
+    const cap=(k,z,mu)=>k==="side"?Math.min(direct("sp",z,mu),direct("sn",z,mu)):direct(k,z,mu);
+    const dirs=DIRS.map(d=>{let z=0,best={u:0,need:0,avail:0,lvl:0,mass:m,z:0,mu:mu0??0.2},lv=[];
+      it.layers.forEach((L,i)=>{const mu=(i?muL:mu0)??0.2,ml=it.layers.slice(i).reduce((s,q)=>s+q.m,0);
+        if(z>=SP[d.k][it.id]-.5){const need=ml*G/10*Math.max(0,d.c-(din&&hasD?mu*0.75:mu)),avail=tieF(mu,fvi,d.fs)+cap(d.k,z,mu);
+          const u=need<=0.5?0:avail>0?need/avail:Infinity,q={u,need,avail,lvl:i,mass:ml,z,mu};lv.push(q);if(u>best.u)best=q}
+        z+=L.h});
+      return{...d,...best,lv,held:SP[d.k][it.id]>=H-.5}});
+    const worst=dirs.reduce((a,b)=>b.u>a.u?b:a),none=!straps.length&&!lash.length&&!walled;
+    const st=noMu||none||worst.u>1.0005?"bad":(straps.length<2&&!hasD&&!walled)?"warn":"ok";
+    // Wandkraft: was nach Reibung und Gurten übrig bleibt
+    const rest=d=>SP[d.k][it.id]>0?m*G/10*Math.max(0,d.c-(mu0??0.2))-tieF(mu0??0.2,fvi,d.fs)-cap(d.k,0,mu0??0.2):0;
+    R[it.id]={it,m,straps,lash,fvi,hasD,walled,noMu,none,mu:mu0,dirs,worst,st,rest:{fwd:rest(DIRS[0]),side:rest(DIRS[1]),rear:rest(DIRS[2])}};
+  });
+  // Für die Anzeige: Ladung unter denselben Gurten zu einer Zeile zusammenfassen
   const par={};items.forEach(i=>par[i.id]=i.id);const f=x=>par[x]===x?x:(par[x]=f(par[x]));
-  SI.forEach(s=>{for(let k=1;k<s.cr.length;k++)par[f(s.cr[k].id)]=f(s.cr[0].id)});
-  LG.forEach(x=>{for(let k=1;k<x.items.length;k++)par[f(x.items[k].id)]=f(x.items[0].id)});
-  const gm=new Map();items.forEach(i=>{const r=f(i.id);if(!gm.has(r))gm.set(r,{items:[],straps:[],lash:[]});gm.get(r).items.push(i)});
-  SI.forEach(s=>{if(s.cr.length)gm.get(f(s.cr[0].id)).straps.push(s)});
-  LG.forEach(x=>gm.get(f(x.items[0].id)).lash.push(x));
-  const groups=[...gm.values()].map(g=>{
-    const M=g.items.reduce((s,i)=>s+mass(i),0),mus=g.items.map(muOf),noMu=mus.some(m=>m==null),mu=noMu?null:Math.min(...mus);
-    const fwd=g.items.every(i=>sup.has(i.id)),fv=g.straps.reduce((s,x)=>s+x.fv,0),W=M*G/10;
-    const legs=g.lash.flatMap(x=>x.legs.map(l=>({l,LCe:x.LCe}))),hasD=legs.length>0;
-    const muP=noMu?0:(din?mu*0.75:mu),muN=noMu?0:(din&&hasD?mu*0.75:mu);
-    const dcap=u=>legs.reduce((s,q)=>s+legCap(q.l,DIRV[u],muP,q.LCe),0);
-    const tie=fs=>noMu?0:(din?2*mu*fv/fs:kf*mu*fv);
-    const capD={fwd:dcap("fwd"),side:Math.min(dcap("sp"),dcap("sn")),rear:dcap("rear")};
-    const dirs=[{k:"fwd",name:"nach vorne",c:0.8,fs:1.25},{k:"side",name:"zur Seite",c:0.5,fs:1.1},{k:"rear",name:"nach hinten",c:0.5,fs:1.1}].map(d=>{
-      const need=(d.k==="fwd"&&fwd)||noMu?0:W*Math.max(0,d.c-muN),avail=tie(d.fs)+capD[d.k];
-      return{...d,need,avail,u:need<=0.5?0:avail>0?need/avail:Infinity}});
-    const worst=dirs.reduce((a,b)=>b.u>a.u?b:a),util=worst.u;
-    const aAvg=g.straps.length?g.straps.reduce((s,x)=>s+x.a,0)/g.straps.length:Math.atan2(Math.max(...g.items.map(hgt)),20)/RAD;
-    const per=fs=>noMu?0:(din?2*mu*S.sec.stf*Math.sin(aAvg*RAD)/fs:kf*mu*S.sec.stf*Math.sin(aAvg*RAD));
-    const add=noMu?null:Math.max(0,...dirs.map(d=>d.need>d.avail+0.5?Math.ceil((d.need-d.avail)/per(d.fs)):0));
-    const nums=g.items.map(no).sort((a,b)=>a-b),nSec=g.straps.length+g.lash.length;
-    const st=noMu||!nSec||util>1.0005?"bad":(g.straps.length<2&&!hasD)?"warn":"ok";
-    const caps={fwd:tie(1.25)+capD.fwd,side:tie(1.1)+capD.side,rear:tie(1.1)+capD.rear};
-    return{...g,M,mu,noMu,fwd,fv,add,nums,st,aAvg,dirs,worst,util,caps,capD,hasD};
+  const join=a=>{for(let k=1;k<a.length;k++)par[f(a[k].id)]=f(a[0].id)};
+  SI.forEach(s=>join(s.cr));LG.forEach(x=>join(x.items));
+  const gm=new Map();items.forEach(i=>{const r=f(i.id);if(!gm.has(r))gm.set(r,[]);gm.get(r).push(i)});
+  const rank={ok:0,warn:1,bad:2};
+  const groups=[...gm.values()].map(its=>{
+    const rs=its.map(i=>R[i.id]),bad=rs.reduce((a,b)=>rank[b.st]>rank[a.st]||(rank[b.st]===rank[a.st]&&b.worst.u>a.worst.u)?b:a);
+    const straps=SI.filter(s=>s.cr.some(i=>its.includes(i))),lash=LG.filter(x=>x.items.some(i=>its.includes(i))),noMu=rs.some(r=>r.noMu);
+    const w=bad.worst,aAvg=straps.length?straps.reduce((s,x)=>s+x.a,0)/straps.length:Math.atan2(Math.max(...its.map(hgt)),20)/RAD;
+    const part=bad.straps.length?bad.straps.reduce((s,x)=>s+bad.m/sumM(x.cr),0)/bad.straps.length:1;
+    const per=tieF(w.mu,Math.min(S.sec.stf,P().lpLC)*Math.sin(aAvg*RAD)*part,w.fs);
+    return{items:its,straps,lash,noMu,bad,M:sumM(its),mu:noMu?null:Math.min(...rs.map(r=>r.mu)),fwd:rs.every(r=>r.dirs[0].held),walled:rs.every(r=>r.walled),
+      nums:its.map(no).sort((a,b)=>a-b),st:bad.st,none:bad.none,noneNums:rs.filter(r=>r.none).map(r=>no(r.it)).sort((a,b)=>a-b),aAvg,
+      worst:{...w,name:w.name+(w.lvl?` (Lage ${w.lvl+1})`:"")},util:w.u,hasD:rs.every(r=>r.hasD),
+      add:noMu?null:w.need>w.avail+0.5&&per>0?Math.ceil((w.need-w.avail)/per):0};
   }).sort((a,b)=>a.nums[0]-b.nums[0]);
-  let head=null;
-  if(S.sec.body!=="none"&&sup.size){const its=items.filter(i=>sup.has(i.id)),mus=its.map(muOf);
-    if(!mus.some(m=>m==null)){const mu=Math.min(...mus),Mf=its.reduce((s,i)=>s+mass(i),0),D=Mf*G/10*Math.max(0,DIR_F.c-mu);
-      const fv=SI.filter(s=>s.cr.some(i=>sup.has(i.id))).reduce((s,x)=>s+x.fv,0);
-      const dF=groups.filter(g=>g.fwd).reduce((s,g)=>s+g.capD.fwd,0),rest=Math.max(0,D-relief(mu,fv)-dF);
-      const Pl=model().payload*1000*G/10,cap=S.sec.body==="L"?Math.min(0.4*Pl,5000):0.5*Pl;
-      head={items:its,Mf,D,rest,cap,mu,ok:rest<=cap+0.5}}}
-  if(head&&!head.ok)groups.forEach(g=>{if(g.fwd&&g.st!=="bad"){g.st="bad";g.headFail=true}});
-  const stOf={};groups.forEach(g=>g.items.forEach(i=>stOf[i.id]=g.st));
-  return{groups,head,SI,LG,sup,stOf};
+  // Belastung der Aufbauwände
+  const Pl=model().payload*1000*G/10,walls=[];
+  const wall=(k,name,cap,code)=>{const its=items.filter(i=>SP[k][i.id]>0);if(!its.length||its.some(i=>R[i.id].noMu))return;
+    const rest=Math.max(0,its.reduce((s,i)=>s+R[i.id].rest[k],0));walls.push({k,name,code,items:its,Mf:sumM(its),rest,cap,ok:rest<=cap+0.5})};
+  if(bd!=="none")wall("fwd","Stirnwand",bd==="L"?Math.min(0.4*Pl,5000):0.5*Pl,bd==="L"?"Code L":"Code XL");
+  if(V().box){wall("side","Seitenwand",0.3*Pl,"30 % Nutzlast");wall("rear","Rückwand",Math.min(0.25*Pl,3100),"25 % Nutzlast, max. 3.100 daN")}
+  walls.filter(w=>!w.ok).forEach(w=>groups.forEach(g=>{if(g.st!=="bad"&&g.items.some(i=>w.items.includes(i))){g.st="bad";g.headFail=w.name}}));
+  const stOf={};groups.forEach(g=>g.items.forEach(i=>stOf[i.id]=g.headFail?"bad":R[i.id].st));
+  return{groups,walls,head:walls.find(w=>w.k==="fwd")||null,SI,LG,R,sup:new Set(items.filter(i=>SP.fwd[i.id]>=hgt(i)-.5).map(i=>i.id)),stOf};
 }
 function autoSecure(){
   const pts=points();S.straps=[];const used=new Set();
   const add=x=>{used.add(x);S.straps.push({id:S.seq++,x,stf:+S.sec.stf})};
-  const inner=it=>pts.filter(x=>crosses(x,it)&&!used.has(x));
+  // nur Stellen, an denen der Gurt die Ladung auch wirklich berührt
+  const inner=it=>pts.filter(x=>crosses(x,it)&&![...used].some(u=>Math.abs(u-x)<20)&&strapInfo({x,stf:1}).cr.includes(it));
+  if(!pts.length)return;
   for(const it of [...S.items].sort((a,b)=>a.x-b.x)){
-    if(S.straps.some(st=>crosses(st.x,it)))continue;
+    if(S.straps.some(st=>strapInfo(st).cr.includes(it)))continue;
     const c=inner(it),cx=it.x+it.l/2;if(c.length){c.sort((a,b)=>Math.abs(a-cx)-Math.abs(b-cx));add(c[0])}}
-  for(let guard=0;guard<400;guard++){
-    const A=analyzeSec();let did=false;
-    for(const g of A.groups){
-      if(g.noMu||!(g.util>1.0005||(g.straps.length<2&&!g.hasD)))continue;
-      const cand=[...new Set(g.items.flatMap(inner))];if(!cand.length)continue;
-      const ex=g.straps.map(s=>s.st.x),d=x=>ex.length?Math.min(...ex.map(e=>Math.abs(e-x))):0;
+  for(let guard=0;guard<200;guard++){
+    const A=analyzeSec(),open=Object.values(A.R).filter(r=>!r.noMu&&r.st!=="ok").sort((a,b)=>b.worst.u-a.worst.u);let did=false;
+    for(const r of open){const cand=inner(r.it);if(!cand.length)continue;
+      const ex=r.straps.map(s=>s.st.x),d=x=>ex.length?Math.min(...ex.map(e=>Math.abs(e-x))):0;
       cand.sort((a,b)=>d(b)-d(a));add(cand[0]);did=true;break}
     if(did)continue;
-    if(A.head&&!A.head.ok){const cand=[...new Set(A.head.items.flatMap(inner))];if(cand.length){add(cand[0]);continue}}
+    const w=A.walls.find(w=>!w.ok);
+    if(w){const cand=[...new Set(w.items.flatMap(inner))];if(cand.length){add(cand[0]);continue}}
     break;
   }
 }
 
 /* ===== Zeichnen ===== */
 let drag=null;
-function geo(){const v=V(),M=model(),front=M.axles[0].pos*100;
-  const cab0=front-140,cab1=v.kind==="solo"?-12:front+95,x0=cab0-30,x1=v.L+40;return{v,M,front,cab0,cab1,x0,x1,w:x1-x0}}
-function wheels(pos,W,tri){const xs=tri?[pos-131,pos,pos+131]:[pos];
-  return xs.map(x=>`<rect x="${x-48}" y="-17" width="96" height="30" rx="8" fill="var(--steel)"/><rect x="${x-48}" y="${W-13}" width="96" height="30" rx="8" fill="var(--steel)"/>`).join("")}
+function geo(){const v=V(),M=model(),front=M.axles[0].pos*100,tr=v.kind==="trailer"||v.kind==="tandem";
+  const nose=v.L<400?95:140,cab0=tr?null:front-nose,cab1=tr?null:v.kind==="solo"?-12:front+95,x0=(tr?-245:cab0)-30,x1=v.L+40;return{v,M,front,cab0,cab1,tr,x0,x1,w:x1-x0}}
+function wheels(a,W,r){const n=a.n||1,sp=(a.sp||0)*100,c=a.pos*100,xs=Array.from({length:n},(_,i)=>c+(i-(n-1)/2)*sp),q=r*96;
+  return xs.map(x=>[-17,W-13].map(y=>`<rect x="${x-q}" y="${y}" width="${2*q}" height="30" rx="8" fill="#22272e"/><path d="M${x-q*.6} ${y+4}v22M${x-q*.2} ${y+4}v22M${x+q*.2} ${y+4}v22M${x+q*.6} ${y+4}v22" stroke="#4a525d" stroke-width="3"/>`).join("")).join("")}
+/* Ladegut von oben, damit man es ohne Legende erkennt */
+function cargoTop(it){const {x,y,l,w,type}=it,ink="var(--c-ink)";let s="";
+  if(type==="gibo"){let d="";for(let i=10;i<l;i+=10)d+=`M${x+i} ${y}v${w}`;for(let i=10;i<w;i+=10)d+=`M${x} ${y+i}h${l}`;s=`<path d="${d}" stroke="${ink}" stroke-width=".8" opacity=".35" fill="none"/>`}
+  else if(type==="ibc")s=`<rect x="${x+5}" y="${y+5}" width="${l-10}" height="${w-10}" rx="12" fill="#fff" opacity=".45"/><circle cx="${x+l*.5}" cy="${y+w*.5}" r="11" fill="none" stroke="${ink}" stroke-width="2" opacity=".4"/>`;
+  else{const along=l>=w,n=along?3:Math.max(2,Math.round(l/40)),m=along?Math.max(2,Math.round(w/40)):3;let d="";
+    for(let i=1;i<n;i++)d+=`M${x+l*i/n} ${y}v${w}`;for(let i=1;i<m;i++)d+=`M${x} ${y+w*i/m}h${l}`;s=`<path d="${d}" stroke="${ink}" stroke-width="1" opacity=".22" fill="none"/>`}
+  return `<g pointer-events="none">${s}</g>`}
 function drawPlan(A){
-  const {v,M,cab0,cab1,x0,w}=geo(),C=cargo(),fs=w/62,sec=S.mode==="sec";
-  let s="";
-  M.axles.forEach(a=>s+=wheels(a.pos*100,v.W,a.tri));
+  const {v,M,cab0,cab1,tr,x0,w}=geo(),C=cargo(),fs=w/62,sec=S.mode==="sec",lo=lpOut(),yT=-lo,yB=v.W+lo;
+  let s=`<defs><linearGradient id="cabG" x1="0" x2="1"><stop offset="0" stop-color="#16488c"/><stop offset="1" stop-color="#0a2850"/></linearGradient>
+    <pattern id="flr" width="${v.L}" height="21" patternUnits="userSpaceOnUse"><rect width="${v.L}" height="21" fill="var(--floor)"/><path d="M0 0H${v.L}" stroke="var(--steel)" stroke-width="1" opacity=".3"/></pattern>
+    <filter id="sh" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="2" dy="4" stdDeviation="3" flood-opacity=".32"/></filter></defs>`;
+  M.axles.forEach(a=>{if(!a.hitch)s+=wheels(a,v.W,v.wr||.5)});
   if(v.kind==="semi")s+=`<rect x="${cab1-10}" y="${v.W/2-45}" width="${M.axles[1].pos*100+70-cab1}" height="90" rx="6" fill="var(--steel)" opacity=".55"/>`;
-  s+=`<rect x="${cab0}" y="6" width="${cab1-cab0}" height="${v.W-12}" rx="22" fill="var(--cab)"/>
-      <rect x="${cab0+14}" y="26" width="34" height="${v.W-52}" rx="10" fill="var(--soft)" opacity=".85"/>`;
-  s+=`<rect x="0" y="0" width="${v.L}" height="${v.W}" fill="var(--floor)" stroke="var(--steel)" stroke-width="3"/>
+  if(tr)s+=`<path d="M-6 ${v.W/2-38}L-222 ${v.W/2}L-6 ${v.W/2+38}" fill="none" stroke="var(--steel)" stroke-width="11" stroke-linejoin="round"/><circle cx="-232" cy="${v.W/2}" r="13" fill="none" stroke="var(--steel)" stroke-width="8"/>`;
+  else{const c=cab1-cab0,W=v.W;
+    s+=`<g filter="url(#sh)"><path d="M${cab0+26} 5H${cab1}V${W-5}H${cab0+26}Q${cab0} ${W-6} ${cab0} ${W-34}V34Q${cab0} 6 ${cab0+26} 5Z" fill="url(#cabG)"/></g>
+      <path d="M${cab0+13} 30Q${cab0+4} ${W/2} ${cab0+13} ${W-30}L${cab0+44} ${W-40}Q${cab0+37} ${W/2} ${cab0+44} 40Z" fill="#a9cbe8"/>
+      <rect x="${cab0+56}" y="26" width="${Math.max(10,c-70)}" height="${W-52}" rx="9" fill="#fff" opacity=".09"/>
+      <rect x="${cab0+20}" y="-15" width="9" height="20" rx="3" fill="#22272e"/><rect x="${cab0+20}" y="${W-5}" width="9" height="20" rx="3" fill="#22272e"/>
+      <rect x="${cab0-2}" y="22" width="5" height="26" rx="2" fill="#ffe9ac"/><rect x="${cab0-2}" y="${W-48}" width="5" height="26" rx="2" fill="#ffe9ac"/>`}
+  s+=`<rect x="0" y="0" width="${v.L}" height="${v.W}" fill="url(#flr)" stroke="var(--steel)" stroke-width="${v.box?8:3}"/>
       <line x1="0" y1="0" x2="0" y2="${v.W}" stroke="var(--orange)" stroke-width="9"/>
       <line x1="0" y1="${v.W/2}" x2="${v.L}" y2="${v.W/2}" stroke="var(--steel)" stroke-width="1" stroke-dasharray="14 10" opacity=".5"/>`;
-  for(let m=1;m*100<v.L;m++)s+=`<line x1="${m*100}" y1="${v.W}" x2="${m*100}" y2="${v.W+(m%5?7:14)}" stroke="var(--steel)" stroke-width="1.5"/>`+(m%5?"":`<text class="t" x="${m*100}" y="${v.W+14+fs}" font-size="${fs*.8}" text-anchor="middle">${m} m</text>`);
-  s+=`<text class="t" x="6" y="${-fs*.5}" font-size="${fs*.8}" fill="var(--orange)">Stirnwand</text>`;
+  for(let m=1;m*100<v.L;m++)s+=`<line x1="${m*100}" y1="${v.W}" x2="${m*100}" y2="${v.W+(m%5?7:14)}" stroke="var(--steel)" stroke-width="1.5"/>`+(m%5&&v.L>500?"":`<text class="t" x="${m*100}" y="${v.W+14+fs}" font-size="${fs*.8}" text-anchor="middle">${m} m</text>`);
+  s+=`<text class="t" x="6" y="${-20}" font-size="${fs*.8}" fill="var(--orange)">Stirnwand</text>`;
   M.axles.forEach(a=>s+=`<text class="t" x="${a.pos*100}" y="${v.W+30+fs*2}" font-size="${fs*.85}" text-anchor="middle" font-weight="700">${a.short}</text>`);
   // Ladegut
   const tint={ok:"var(--ok)",warn:"var(--warn)",bad:"var(--bad)"};
   S.items.forEach((it,i)=>{const f=Math.max(9,Math.min(it.l,it.w)/3.4),z=it.layers.length;
     const cls=`item${!sec&&it.id===S.sel?" sel":""}${drag&&drag.target===it.id?" tgt":""}`;
-    s+=`<g class="${cls}" data-id="${it.id}"><rect class="body" x="${it.x}" y="${it.y}" width="${it.l}" height="${it.w}" rx="3" fill="${CARGO[it.type].c}"/>`;
+    s+=`<g class="${cls}" data-id="${it.id}"><rect class="body" x="${it.x}" y="${it.y}" width="${it.l}" height="${it.w}" rx="3" fill="${CARGO[it.type].c}"/>${cargoTop(it)}`;
     if(z>1)s+=`<rect x="${it.x+7}" y="${it.y+7}" width="${it.l-14}" height="${it.w-14}" rx="2" fill="none" stroke="var(--c-ink)" stroke-width="1.3" opacity=".7"/>
       <text x="${it.x+12}" y="${it.y+12+f*.62}" font-size="${f*.62}">${z}×</text>`;
-    if(sec&&A)s+=`<rect x="${it.x}" y="${it.y}" width="${it.l}" height="${it.w}" fill="${tint[A.stOf[it.id]]}" opacity="${A.stOf[it.id]==="ok"?.22:.38}" pointer-events="none"/>`;
+    if(sec&&A)s+=`<rect x="${it.x}" y="${it.y}" width="${it.l}" height="${it.w}" fill="${tint[A.stOf[it.id]]}" opacity="${A.stOf[it.id]==="ok"?.26:.42}" pointer-events="none"/>`;
     s+=`<text x="${it.x+it.l/2}" y="${it.y+it.w/2-f*.1}" font-size="${f}" text-anchor="middle">${i+1}</text>
       <text x="${it.x+it.l/2}" y="${it.y+it.w/2+f*.95}" font-size="${f*.72}" text-anchor="middle" font-weight="500">${mass(it).toLocaleString("de-DE")}</text></g>`});
   // Zurrpunkte
-  const op=sec?1:.45;
-  points().forEach(x=>s+=`<circle cx="${x}" cy="-7" r="4.5" fill="var(--surface)" stroke="var(--steel)" stroke-width="2" opacity="${op}" pointer-events="none"/><circle cx="${x}" cy="${v.W+7}" r="4.5" fill="var(--surface)" stroke="var(--steel)" stroke-width="2" opacity="${op}" pointer-events="none"/>`);
+  const op=sec?1:.45,PT=points(),rad=PT.length>30?2.6:4.5;
+  PT.forEach(x=>[yT,yB].forEach(y=>s+=`<circle cx="${x}" cy="${y}" r="${rad}" fill="var(--surface)" stroke="var(--steel)" stroke-width="${rad>3?2:1.2}" opacity="${op}" pointer-events="none"/>`));
   // Gurte
   (A?A.SI:S.straps.map(strapInfo)).forEach(si=>{const x=si.st.x,selS=sec&&si.st.id===S.selStrap,used=si.cr.length>0;
     const col=used?"var(--orange)":"var(--muted)";
     s+=`<g class="strap" data-strap="${si.st.id}" opacity="${sec?1:.5}" ${sec?"":`pointer-events="none"`}>
-      <line x1="${x}" y1="-7" x2="${x}" y2="${v.W+7}" stroke="transparent" stroke-width="28"/>
-      ${selS?`<line x1="${x}" y1="-7" x2="${x}" y2="${v.W+7}" stroke="var(--fg)" stroke-width="14" opacity=".35"/>`:""}
-      <line x1="${x}" y1="-7" x2="${x}" y2="${v.W+7}" stroke="${col}" stroke-width="6" ${used?"":`stroke-dasharray="10 8"`}/>
+      <line x1="${x}" y1="${yT}" x2="${x}" y2="${yB}" stroke="transparent" stroke-width="28"/>
+      ${selS?`<line x1="${x}" y1="${yT}" x2="${x}" y2="${yB}" stroke="var(--fg)" stroke-width="14" opacity=".35"/>`:""}
+      <line x1="${x}" y1="${yT}" x2="${x}" y2="${yB}" stroke="${col}" stroke-width="6" ${used?"":`stroke-dasharray="10 8"`}/>
       <rect x="${x-8}" y="${v.W-34}" width="16" height="24" rx="3" fill="${col}" stroke="var(--c-ink)" stroke-width="1.2"/></g>`});
   // Direktzurrungen
   (A?A.LG:S.lash.map(lashGeom).filter(Boolean)).forEach(gm=>{const selL=sec&&gm.L.id===S.selLash,d=gm.lines.map(([a,b])=>`M${a.x} ${a.y}L${b.x} ${b.y}`).join("");
@@ -562,9 +669,9 @@ function drawPlan(A){
       ${selL?`<path d="${d}" stroke="var(--fg)" stroke-width="13" opacity=".35" fill="none" stroke-linecap="round"/>`:""}
       <path d="${d}" stroke="var(--lash)" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
       ${gm.legs.map(l=>`<circle cx="${l.a.x}" cy="${l.a.y}" r="6" fill="var(--lash)" stroke="var(--surface)" stroke-width="2"/><circle cx="${l.p.x}" cy="${l.p.y}" r="6.5" fill="none" stroke="var(--lash)" stroke-width="3"/>`).join("")}</g>`});
-  if(sec&&S.sec.tool==="man"){
-    points().forEach(x=>[0,1].forEach(sd=>{const y=sd?v.W+7:-7,on=PATH&&PATH.some(n=>n.p&&n.p[0]===x&&n.p[1]===sd);
-      s+=`<g data-lp="${x}:${sd}"><circle cx="${x}" cy="${y}" r="14" fill="transparent"/><circle cx="${x}" cy="${y}" r="7" fill="${on?"var(--lash)":"var(--surface)"}" stroke="var(--lash)" stroke-width="3"/></g>`}));
+  if(sec&&S.sec.tool==="man"){const many=PT.length>30;
+    PT.forEach(x=>[0,1].forEach(sd=>{const y=sd?yB:yT,on=PATH&&PATH.some(n=>n.p&&n.p[0]===x&&n.p[1]===sd);
+      s+=`<g data-lp="${x}:${sd}"><rect x="${x-(many?5:14)}" y="${y-14}" width="${many?10:28}" height="28" fill="transparent"/><circle cx="${x}" cy="${y}" r="${many?4:7}" fill="${on?"var(--lash)":"var(--surface)"}" stroke="var(--lash)" stroke-width="${many?1.6:3}"/></g>`}));
     S.items.forEach(it=>CORN(it).forEach(([x,y],ci)=>{const on=PATH&&PATH.some(n=>n.c&&n.c[0]===it.id&&n.c[1]===ci),dx=ci<2?1:-1,dy=ci%2?-1:1;
       s+=`<g data-corner="${it.id}:${ci}"><rect x="${x+(dx>0?0:-24)}" y="${y+(dy>0?0:-24)}" width="24" height="24" fill="transparent"/><rect x="${x+dx*2+(dx>0?0:-13)}" y="${y+dy*2+(dy>0?0:-13)}" width="13" height="13" rx="2" fill="${on?"var(--lash)":"var(--surface)"}" stroke="var(--lash)" stroke-width="2.5"/></g>`}));
     if(PATH&&PATH.length>1){const xy=PATH.map(nodeXY);s+=`<polyline points="${xy.map(q=>q.x+","+q.y).join(" ")}" fill="none" stroke="var(--lash)" stroke-width="5" stroke-dasharray="12 8" pointer-events="none"/>`}
@@ -574,8 +681,9 @@ function drawPlan(A){
     s+=`<g pointer-events="none"><circle cx="${cx}" cy="${cy}" r="${r}" fill="#fff" stroke="#111" stroke-width="2.5"/>
       <path d="M${cx} ${cy}L${cx} ${cy-r}A${r} ${r} 0 0 1 ${cx+r} ${cy}Z M${cx} ${cy}L${cx} ${cy+r}A${r} ${r} 0 0 1 ${cx-r} ${cy}Z" fill="#111"/>
       <line x1="${cx}" y1="${cy+r}" x2="${cx}" y2="${v.W+30+fs*2.6}" stroke="var(--orange)" stroke-width="2.5" stroke-dasharray="8 6"/></g>`}
-  const svg=$("plan");svg.setAttribute("viewBox",`${x0} ${-fs*1.8} ${w} ${v.W+fs*1.8+34+fs*3}`);svg.innerHTML=s;
-  svg.classList.toggle("sec",sec);
+  const top=Math.max(fs*1.8,34);
+  const svg=$("plan");svg.setAttribute("viewBox",`${x0} ${-top} ${w} ${v.W+top+34+fs*3}`);svg.innerHTML=s;
+  svg.classList.toggle("sec",sec);svg.style.maxHeight=v.L<900?"60vh":"";svg.style.minWidth=$("chart").style.minWidth=Math.round(Math.min(680,w*.38))+"px";
 }
 function drawChart(){
   const svg=$("chart");if(S.mode==="sec"){svg.style.display="none";return}svg.style.display="";
@@ -605,16 +713,16 @@ function drawResults(A){
     <div class="kpi"><span class="k">Hier zulässig</span><b>${nf(lim,1)} t</b><small>bei dieser Schwerpunktlage</small></div>`;
   const row=(name,val,max)=>{const q=val/max,c=q>1.0005?"bad":q>.95?"warn":"";
     return `<div class="axle"><span>${name}</span><span class="v">${nf(val,2)} / ${nf(max,1)} t</span><div class="bar ${c}"><i style="width:${Math.max(0,Math.min(100,q*100))}%"></i></div></div>`};
-  const share=loads[M.min.i]/total;
-  $("axles").innerHTML=M.axles.map((a,i)=>row(a.name,loads[i],a.max)).join("")+row("Gesamtgewicht",total,M.gvw)+
-    `<p class="small muted">${M.min.label}: ${nf(share*100,1)} % des Gesamtgewichts (mindestens ${nf(M.min.share*100,0)} %)</p>`;
+  const share=M.min?loads[M.min.i]/total:1;
+  $("axles").innerHTML=M.axles.map((a,i)=>row(a.name,loads[i],a.max)).join("")+row("Gesamtgewicht",total,M.gvw)+(!M.min?"":
+    `<p class="small muted">${M.min.label}: ${nf(share*100,1)} % des Gesamtgewichts (mindestens ${nf(M.min.share*100,0)} %)</p>`);
   if(!C.n)N("tip","Wähle ein Ladegut und tippe auf „Aufladen“. Die Stücke werden von der Stirnwand aus lückenlos gestellt und lassen sich danach verschieben und stapeln.");
   else{
     let bad=false;
     if(total>M.gvw+.0005){bad=true;N("bad",`Zulässiges Gesamtgewicht um ${n0((total-M.gvw)*1000)} kg überschritten.`)}
     M.axles.forEach((a,i)=>{if(loads[i]>a.max+.0005){bad=true;N("bad",`${a.name} um ${n0((loads[i]-a.max)*1000)} kg überladen.`)}
-      if(loads[i]<0){bad=true;N("bad",`${a.name} wird rechnerisch entlastet bis zum Abheben. Die Ladung steht viel zu weit hinten.`)}});
-    if(share<M.min.share-.0005&&loads[M.min.i]>=0){bad=true;N("bad",`${M.min.label} trägt nur ${nf(share*100,1)} % des Gesamtgewichts. Nötig sind mindestens ${nf(M.min.share*100,0)} %, sonst leiden Lenkbarkeit und Traktion. Ladung weiter nach vorne stellen.`)}
+      if(loads[i]<0){bad=true;N("bad",`${a.hitch?"Negative Stützlast: Die Zugöse zieht nach oben.":a.name+" wird rechnerisch entlastet bis zum Abheben."} Die Ladung steht viel zu weit hinten.`)}});
+    if(M.min&&share<M.min.share-.0005&&loads[M.min.i]>=0){bad=true;N("bad",`${M.min.label} trägt nur ${nf(share*100,1)} % des Gesamtgewichts. Nötig sind mindestens ${nf(M.min.share*100,0)} %, sonst leiden Lenkbarkeit und Traktion. Ladung weiter nach vorne stellen.`)}
     if(bad&&total<=M.gvw)N("tip","Typischer Fall bei Teilladungen: Die Nutzlast ist nicht ausgeschöpft, trotzdem passt die Lastverteilung nicht. Entscheidend ist, wo der Schwerpunkt liegt.");
     if(Math.abs(off)>10)N("warn",`Der Schwerpunkt liegt ${nf(Math.abs(off),0)} cm ${off>0?"links":"rechts"} der Längsmittellinie. Ladung möglichst mittig verteilen.`);
     // Stapel
@@ -636,56 +744,65 @@ function drawResults(A){
 function secNotes(A,N){
   const stf=+S.sec.stf,cy=S.sec.method==="vdi"?0.7:0.6;
   A.groups.forEach(g=>{const who=`Nr. ${rng(g.nums)}`;
-    if(g.noMu){const it=g.items.find(i=>muOf(i)==null);N("bad",`${who}: Für ${MATS[it.mat].name} auf ${FNAME[S.sec.floor]} gibt es ${S.sec.method==="vdi"?"nach VDI ":""}keinen Tabellenwert. Antirutschmatten verwenden${S.sec.method==="vdi"?" oder nach DIN rechnen":""}.`);return}
-    if(!g.straps.length&&!g.lash.length){N("bad",`${who}: Kein Gurt. Diese Ladung ist ungesichert.`);return}
+    if(g.noMu){const it=g.items.find(i=>muOf(i)==null)||g.items.find(i=>muLayer(i)==null);N("bad",`${who}: Für ${MATS[it.mat].name} auf ${FNAME[S.sec.floor]} gibt es ${S.sec.method==="vdi"?"nach VDI ":""}keinen Tabellenwert. Antirutschmatten verwenden${S.sec.method==="vdi"?" oder nach DIN rechnen":""}.`);return}
+    if(g.noneNums.length){const m=g.noneNums.filter(n=>A.SI.some(s=>s.miss.some(i=>no(i)===n))),r=g.noneNums.filter(n=>!m.includes(n));
+      const h=V().box?r.filter(n=>A.R[S.items[n-1].id].dirs.some(d=>d.held)):[],k=r.filter(n=>!h.includes(n));
+      if(k.length)N("bad",`Nr. ${rng(k)}: Kein Gurt. Diese Ladung ist ungesichert.`);
+      if(h.length)N("bad",`Nr. ${rng(h)}: ${[...new Set(h.flatMap(n=>A.R[S.items[n-1].id].dirs.filter(d=>!d.held).map(d=>d.name)))].join(" und ")} nicht abgestützt. Im Koffer die Lücke schließen oder mit Sperrbalken sichern. Sperrbalken rechnet die App noch nicht.`);
+      if(m.length)N("bad",`Nr. ${rng(m)}: Der Gurt berührt diese Ladung nicht, weil die Ladung daneben höher ist. Sie ist ungesichert.`);return}
     if(g.headFail)return;
     if(g.st==="bad"){const pct=g.util===Infinity?"":` (Ausnutzung ${n0(g.util*100)} %)`;
-      N("bad",`${who}: Sicherung reicht ${g.worst.name} nicht${pct}.${g.worst.k==="fwd"?" Kein Formschluss nach vorne.":""} `+
+      N("bad",`${g.nums.length>1?`${who}, maßgebend Nr. ${no(g.bad.it)}`:who}: Sicherung reicht ${g.worst.name} nicht${pct}.${g.worst.lvl?" Die obere Lage rutscht auf der unteren.":g.worst.k==="fwd"?" Kein Formschluss nach vorne.":""} `+
         (g.add?`Mit Niederzurren wären etwa ${g.add} Gurt${g.add===1?"":"e"} mit ${stf} daN zusätzlich nötig.`:"")+
         (g.worst.k==="fwd"?" Eine Kopfschlinge vorne oder Diagonalzurren hält direkt.":g.worst.k==="rear"?" Eine Kopfschlinge hinten hält direkt.":""))}
     else if(g.st==="warn")N("warn",`${who}: Nur ein Gurt. Immer mindestens zwei, damit sich die Ladung nicht verdreht oder wandert.`);
   });
   if(A.groups.some(g=>g.st==="bad"&&g.add>4))N("tip","Wo sehr viele Gurte fehlen, ist Niederzurren unwirtschaftlich. Besser formschlüssig laden (Ladung an die Stirnwand oder lückenlos an andere Ladung), Antirutschmatten verwenden oder direkt zurren.");
+  {const full=A.groups.filter(g=>g.st==="bad"&&g.add&&!g.headFail&&!points().some(x=>crosses(x,g.bad.it)&&!S.straps.some(t=>Math.abs(t.x-x)<20)));
+   if(points().length&&full.length)N("tip",`Über Nr. ${rng([...new Set(full.map(g=>no(g.bad.it)))].sort((a,b)=>a-b))} ist kein Zurrpunkt mehr frei. Hat dein Fahrzeug mehr Zurrpunkte als hier hinterlegt, oben die passende Ausrüstung wählen oder die Anzahl eintragen.`)}
   A.LG.filter(x=>x.err).forEach(x=>N("warn",`${lashTitle(x)} an Nr. ${no(x.it)}: ${x.err}`));
   {const cnt={};A.LG.forEach(x=>x.legs.forEach(l=>{const k=l.p.x+":"+l.p.y;cnt[k]=(cnt[k]||0)+1}));
    const dbl=Object.values(cnt).filter(c=>c>1).length;
-   if(dbl)N("warn",`${dbl} Zurrpunkt${dbl>1?"e sind":" ist"} mit mehreren Direktzurrungen belegt. Jeder Zurrpunkt hält insgesamt nur ${n0(P().lpLC)} daN – besser auf einzelne Punkte verteilen.`)}
+   if(dbl)N("warn",`${dbl} Zurrpunkt${dbl>1?"e sind":" ist"} mit mehreren Direktzurrungen belegt. Jeder Zurrpunkt hält insgesamt nur ${n0(P().lpLC)} daN, die App teilt ihn auf die Gurte auf. Besser auf einzelne Punkte verteilen.`);
+   const pm=lpSet().perM;if(pm){const F={};A.LG.forEach(x=>x.legs.forEach(l=>{const k=l.p.x+":"+l.p.y;F[k]=Math.min(P().lpLC,(F[k]||0)+x.LCe)}));A.SI.forEach(s=>[0,1].forEach(q=>{const k=s.st.x+":"+(q?V().W+lpOut():-lpOut());F[k]=Math.min(P().lpLC,(F[k]||0)+(s.F||0))}));
+     const E=Object.entries(F).map(([k,f])=>[...k.split(":").map(Number),f]);
+     if(E.some(([x,y])=>E.filter(e=>e[1]===y&&e[0]>=x&&e[0]<x+100).reduce((q,e)=>q+e[2],0)>pm))N("bad",`Außenrahmen überlastet: Auf einem Meter sind zusammen höchstens ${n0(pm)} daN erlaubt. Gurte weiter auseinander setzen.`)}
+   if(A.LG.some(x=>x.legs.some(l=>Math.atan2(l.a.z,Math.hypot(l.p.x-l.a.x,l.p.y-l.a.y))/RAD<30)))N("warn","Mindestens eine Direktzurrung ist flacher als 30° zur Ladefläche. Viele Zurrpunkte sind erst ab 30° freigegeben. Schild am Fahrzeug beachten.")}
+  if(A.SI.some(s=>s.cr.length&&s.st.stf>P().lpLC))N("warn",`Die Zurrpunkte halten nur ${n0(P().lpLC)} daN. Stärker darf nicht vorgespannt werden, die App rechnet mit diesem Wert.`);
   if(S.lash.some(l=>l.lc>P().lpLC))N("tip",`Die Zurrpunkte halten nur ${n0(P().lpLC)} daN. Ein stärkerer Gurt bringt beim Direktzurren dann nichts mehr.`);
-  if(A.head&&!A.head.ok)N("bad",`Stirnwand überlastet: Sie müsste ${n0(A.head.rest)} daN aufnehmen, zulässig sind ${n0(A.head.cap)} daN (${S.sec.body==="L"?"Code L":"Code XL"}). Abhilfe: Antirutschmatten, zusätzliche Gurte über die vorderen Reihen oder ein Aufbau mit stärkerer Stirnwand.`);
+  A.walls.filter(w=>!w.ok).forEach(w=>N("bad",`${w.name} überlastet: Sie müsste ${n0(w.rest)} daN aufnehmen, zulässig sind ${n0(w.cap)} daN (${w.code}). Abhilfe: Antirutschmatten oder zusätzliche Gurte${w.k==="fwd"?" über die vorderen Reihen oder ein Aufbau mit stärkerer Stirnwand":""}.`));
   const idle=A.SI.filter(s=>!s.cr.length);
   if(idle.length)N("warn",`${idle.length} Gurt${idle.length>1?"e liegen":" liegt"} über keiner Ladung (grau gestrichelt).`);
   const flat=A.SI.filter(s=>s.cr.length&&s.a<45);
   if(flat.length)N("warn",`${flat.length} Gurt${flat.length>1?"e haben":" hat"} einen flachen Winkel unter 45°. Dabei geht viel Vorspannkraft verloren.`);
   // Kippen: Blockbreite quer aus seitlich anliegender Ladung
   const tipS=[],tipF=[];
-  S.items.forEach(it=>{const H=hgt(it);let y0=it.y,y1=it.y+it.w,grow=true;
-    while(grow){grow=false;for(const o of S.items){if(o===it)continue;const ov=Math.min(o.x+o.l,it.x+it.l)-Math.max(o.x,it.x);
-      if(ov<it.l*.5)continue;if(Math.abs(o.y+o.w-y0)<=2&&o.y<y0){y0=o.y;grow=true}if(Math.abs(o.y-y1)<=2&&o.y+o.w>y1){y1=o.y+o.w;grow=true}}}
+  S.items.forEach(it=>{const H=hgt(it),[y0,y1]=crossRow(it);
     if(H/(y1-y0)>1/cy)tipS.push(no(it));
     if(H/it.l>1/0.8&&!A.sup.has(it.id))tipF.push(no(it))});
   if(tipS.length)N("bad",`Nr. ${rng(tipS)}: Kippgefahr zur Seite (Höhe zu Breite über ${nf(1/cy,2)}${S.sec.method==="vdi"?", mit Wankfaktor":""}). Gegen Kippen zusätzlich sichern, zum Beispiel durch dichtes Verstauen als Block. Die Kippsicherung rechnet dieser Prototyp noch nicht.`);
-  if(tipF.length)N("bad",`Nr. ${rng(tipF)}: Kippgefahr nach vorne ohne Formschluss. Ladung an die Stirnwand oder an andere Ladung stellen.`);
-  if(S.sec.cond!=="clean")N("warn",`${S.sec.cond==="wet"?"Nasse":"Verschmutzte"} Ladefläche: Gerechnet wird höchstens mit μ 0,20. ${S.sec.cond==="wet"?"Trocknen":"Ausfegen"} spart Gurte.`);
-  if(A.groups.length&&A.groups.every(g=>g.st!=="bad")&&(!A.head||A.head.ok))N("tip","Kantenschutz verwenden und die Gurte während der Fahrt nachspannen. Davon gehen beide Rechenverfahren aus.");
+  if(tipF.length)N("bad",`Nr. ${rng(tipF)}: Kippgefahr nach vorne, vorne nicht bis oben abgestützt. Ladung an die Stirnwand oder an andere Ladung stellen.`);
+  if(S.sec.cond!=="clean")N("warn",`${S.sec.cond==="wet"?"Nasse":"Verschmutzte"} Ladefläche: Gerechnet wird höchstens mit μ 0,20${S.sec.arm?", auch mit Antirutschmatten":""}. ${S.sec.cond==="wet"?"Trocknen":"Ausfegen"} spart Gurte.`);
+  if(A.groups.length&&A.groups.every(g=>g.st!=="bad"))N("tip","Kantenschutz verwenden und die Gurte während der Fahrt nachspannen. Davon gehen beide Rechenverfahren aus.");
 }
 function drawSec(A){
   const on=S.mode!=="load";$("secPanel").hidden=!on;if(!on||!A)return;
   const G_=A.groups,meth=S.sec.method==="din"?"DIN EN 12195-1":`VDI 2700 Blatt 2 (k ${nf(+S.sec.kf,1)})`;
   if(!S.items.length){$("secSum").innerHTML=`<div class="sum"><b class="big">Noch keine Ladung</b></div>`;$("secTbl").innerHTML="";$("secHead").innerHTML="";$("secBase").textContent="";return}
-  const nBad=G_.filter(g=>g.st==="bad").length,nWarn=G_.filter(g=>g.st==="warn").length,headBad=A.head&&!A.head.ok;
+  const nBad=G_.filter(g=>g.st==="bad").length,nWarn=G_.filter(g=>g.st==="warn").length,badW=A.walls.filter(w=>!w.ok),headBad=badW.length>0;
   const cls=nBad||headBad?"bad":nWarn?"warn":"ok";
   const txt=cls==="ok"?"Ausreichend gesichert":cls==="warn"?"Gesichert, mit Hinweis":"Noch nicht ausreichend gesichert";
   const used=A.SI.filter(s=>s.cr.length).length+A.LG.filter(x=>!x.err).length;
-  $("secSum").innerHTML=`<div class="sum ${cls}"><b class="big">${txt}</b><span>${used} Zurrung${used===1?"":"en"} · ${G_.length} Ladeeinheit${G_.length===1?"":"en"}${nBad?` · ${nBad} nicht ausreichend`:""}${headBad?" · Stirnwand überlastet":""}</span></div>`;
+  $("secSum").innerHTML=`<div class="sum ${cls}"><b class="big">${txt}</b><span>${used} Zurrung${used===1?"":"en"} · ${G_.length} Ladeeinheit${G_.length===1?"":"en"}${nBad?` · ${nBad} nicht ausreichend`:""}${badW.map(w=>` · ${w.name} überlastet`).join("")}</span></div>`;
   $("secTbl").innerHTML=`<thead><tr><th>Ladung Nr.</th><th>Masse</th><th style="text-transform:none">μ</th><th>Nach vorne</th><th>Sicherung</th><th>Ausnutzung</th><th>Ergebnis</th></tr></thead><tbody>`+
-    G_.map(g=>{const res=g.noMu?`<span class="pill bad">kein Reibwert</span>`:!g.straps.length&&!g.lash.length?`<span class="pill bad">ungesichert</span>`:g.headFail?`<span class="pill bad">Stirnwand zu schwach</span>`:g.st==="bad"?`<span class="pill bad">${g.lash.length||!g.add?"reicht nicht":`+${g.add} Gurt${g.add===1?"":"e"}`}</span>`:g.st==="warn"?`<span class="pill warn">nur 1 Gurt</span>`:`<span class="pill ok">gesichert</span>`;
-      return `<tr><td class="n">${rng(g.nums)}</td><td class="n">${n0(g.M)} kg</td><td class="n">${g.noMu?"–":nf(g.mu)}</td><td>${g.fwd?"Formschluss Stirnwand":g.lash.some(x=>x.L.type==="loopF"&&!x.err)?"Kopfschlinge":"Reibung + Gurte"}</td><td>${[g.straps.length?`${g.straps.length} Niederzurr${g.straps.length===1?"gurt":"gurte"} (⌀ ${Math.round(g.aAvg)}°)`:"",...g.lash.map(lashTitle)].filter(Boolean).join(", ")||"–"}</td><td class="n">${g.noMu?"–":g.util===Infinity?`keine Sicherung ${g.worst.name}`:g.util<0.005?"0 %":`${n0(g.util*100)} % ${g.worst.name}`}</td><td>${res}</td></tr>`}).join("")+`</tbody>`;
-  if(A.head){const h=A.head,q=h.cap?h.rest/h.cap:0,c=q>1.0005?"bad":q>.9?"warn":"";
-    $("secHead").innerHTML=`<div class="head"><span><b>Stirnwand</b> (${S.sec.body==="L"?"Code L":"Code XL"}) · ${n0(h.Mf)} kg stehen formschlüssig davor</span><span style="font:700 .9rem var(--mono);white-space:nowrap">${n0(h.rest)} / ${n0(h.cap)} daN</span><div class="bar ${c}"><i style="width:${Math.min(100,q*100)}%"></i></div></div>`}
-  else $("secHead").innerHTML=S.sec.body==="none"?"":`<p class="small muted">Keine Ladung steht formschlüssig an der Stirnwand.</p>`;
-  $("secBase").textContent=`Gerechnet nach ${meth}: Niederzurren gegen Rutschen, Beschleunigungsbeiwerte 0,8 nach vorne und 0,5 zur Seite und nach hinten. Steht eine Ladeeinheit über eine lückenlose Kette an der Stirnwand, übernimmt die Stirnwand die Richtung vorne. Winkel α aus Stapelhöhe und Abstand zum Zurrpunkt. Ladung, über die dieselben Gurte laufen, gilt als eine Ladeeinheit. Direktzurren und Kopfschlinge: Jeder Gurtstrang hält mit LC · (cos α · cos β + μ · sin α), LC begrenzt durch die Zurrpunkte${S.sec.method==="din"?", μ mit Faktor 0,75 nach DIN EN 12195-1":" (VDI-Ansatz vorläufig, bitte gegenprüfen)"}. Ausnutzung über 100 % heißt: reicht nicht.${S.sec.method==="vdi"?" Die VDI-Reibwerte sind vorläufig.":""}`;
+    G_.map(g=>{const res=g.noMu?`<span class="pill bad">kein Reibwert</span>`:g.none?`<span class="pill bad">ungesichert</span>`:g.headFail?`<span class="pill bad">${g.headFail} zu schwach</span>`:g.st==="bad"?`<span class="pill bad">${g.lash.length||!g.add?"reicht nicht":`+${g.add} Gurt${g.add===1?"":"e"}`}</span>`:g.st==="warn"?`<span class="pill warn">nur 1 Gurt</span>`:`<span class="pill ok">gesichert</span>`;
+      return `<tr><td class="n" data-l="Nr.">${rng(g.nums)}</td><td class="n">${n0(g.M)} kg</td><td class="n" data-l="μ">${g.noMu?"–":nf(g.mu)}</td><td data-l="Vorne:">${g.fwd?"Formschluss Stirnwand":g.lash.some(x=>x.L.type==="loopF"&&!x.err)?"Kopfschlinge":"Reibung + Gurte"}</td><td data-l="Sicherung:">${[g.walled&&V().box?"Formschluss im Koffer":"",g.straps.length?`${g.straps.length} Niederzurr${g.straps.length===1?"gurt":"gurte"} (⌀ ${Math.round(g.aAvg)}°)`:"",...g.lash.map(lashTitle)].filter(Boolean).join(", ")||"–"}</td><td class="n" data-l="Ausnutzung:">${g.noMu?"–":g.util===Infinity?`keine Sicherung ${g.worst.name}`:g.util<0.005?"0 %":`${n0(g.util*100)} % ${g.worst.name}`}</td><td>${res}</td></tr>`}).join("")+`</tbody>`;
+  $("secHead").innerHTML=A.walls.map(h=>{const q=h.cap?h.rest/h.cap:0,c=q>1.0005?"bad":q>.9?"warn":"";
+    return `<div class="head" style="margin-bottom:8px"><span><b>${h.name}</b> (${h.code}) · ${n0(h.Mf)} kg stützen sich formschlüssig ab</span><span style="font:700 .9rem var(--mono);white-space:nowrap">${n0(h.rest)} / ${n0(h.cap)} daN</span><div class="bar ${c}"><i style="width:${Math.min(100,q*100)}%"></i></div></div>`}).join("")
+    +(A.head||(V().body||S.sec.body)==="none"?"":`<p class="small muted">Keine Ladung steht formschlüssig an der Stirnwand.</p>`);
+  $("secBase").textContent=`Gerechnet nach ${meth}: Niederzurren gegen Rutschen, Beschleunigungsbeiwerte 0,8 nach vorne und 0,5 zur Seite und nach hinten. Steht eine Ladeeinheit über eine lückenlose Kette an der Stirnwand, übernimmt die Stirnwand die Richtung vorne. Eine gestapelte Lage gilt nur als abgestützt, wenn die Ladung oder Wand davor mindestens bis zu ihrer halben Höhe reicht.${V().box?" Im Koffer zählen auch Seiten- und Rückwand (30 % und 25 % der Nutzlast nach DIN EN 12642), wenn die Ladung lückenlos steht.":""} Winkel α aus Stapelhöhe und Abstand zum Zurrpunkt. Jede Ladung wird einzeln nachgewiesen, die Kraft eines Gurts verteilt sich nach Masse auf die Ladung, die er berührt. Direktzurren und Kopfschlinge: Jeder Gurtstrang hält mit LC · (cos α · cos β + μ · sin α), LC begrenzt durch die Zurrpunkte${S.sec.method==="din"?", μ mit Faktor 0,75 nach DIN EN 12195-1":" (VDI-Ansatz vorläufig, bitte gegenprüfen)"}. Ausnutzung über 100 % heißt: reicht nicht.${S.sec.method==="vdi"?" Die VDI-Reibwerte sind vorläufig.":""}`;
 }
-function nodeXY(n){if(n.p)return{x:n.p[0],y:n.p[1]?V().W+7:-7};const it=S.items.find(i=>i.id===n.c[0]);const [x,y]=CORN(it)[n.c[1]];return{x,y}}
+function nodeXY(n){if(n.p)return{x:n.p[0],y:n.p[1]?V().W+lpOut():-lpOut()};const it=S.items.find(i=>i.id===n.c[0]);const [x,y]=CORN(it)[n.c[1]];return{x,y}}
 const nodeEq=(a,b)=>!!(a&&b&&(a.p&&b.p?a.p[0]===b.p[0]&&a.p[1]===b.p[1]:a.c&&b.c?a.c[0]===b.c[0]&&a.c[1]===b.c[1]:false));
 function nodeTxt(n){if(n.p)return`Zurrpunkt ${n.p[1]?"links":"rechts"} bei ${nf(n.p[0]/100,2)} m`;const it=S.items.find(i=>i.id===n.c[0]);return`Ecke ${CNAME[n.c[1]]} von Nr. ${no(it)}`}
 function manClick(n){
@@ -774,9 +891,15 @@ function drawMode(){
     loopF:"Kopfschlinge vorne: Gurt um die Vorderseite der ganzen Reihe, beide Enden schräg nach hinten zu den Zurrpunkten. Stellt Formschluss nach vorne her.",
     loopR:"Kopfschlinge hinten: Gurt um die Rückseite der Reihe, Enden schräg nach vorne. Sichert nach hinten.",
     man:"Von Hand: Du verbindest selbst Ecken der Ladung mit Zurrpunkten."}[S.sec.tool]+" Tippe auf einen Gurt, um ihn zu ändern oder zu entfernen.";
-  $("floor").value=S.sec.floor;$("cond").value=S.sec.cond;$("stf").value=S.sec.stf;$("body").value=S.sec.body;$("arm").checked=S.sec.arm;
+  $("floor").value=S.sec.floor;$("cond").value=S.sec.cond;$("stf").value=S.sec.stf;$("body").value=S.sec.body;$("arm").checked=S.sec.arm;$("armL").checked=S.sec.armL;$("armLBox").hidden=!S.sec.arm||!S.items.some(i=>i.layers.length>1);
+  if(V().body)$("body").value=V().body;$("body").disabled=!!V().body;$("undo").hidden=!UNDO.length;
 }
+/* Rückgängig: Zustand vor jedem Schritt, der Ladung oder Gurte löschen kann */
+const UNDO=[];
+function snap(){UNDO.push(JSON.stringify(S));if(UNDO.length>20)UNDO.shift()}
+$("undo").onclick=()=>{if(!UNDO.length)return;S={...JSON.parse(UNDO.pop()),mode:S.mode};PATH=null;renderVeh();renderCargo();render();toast("Letzter Schritt zurückgenommen")};
 function render(){
+  if(!drag)S.lash=S.lash.filter(l=>lashGeom(l));   // Zurrungen an entfernter Ladung
   const A=S.mode!=="load"?analyzeSec():null;
   drawMode();drawPlan(A);drawChart();drawResults(A);drawSec(A);drawPath();drawSel();draw3D();save();
 }
@@ -784,15 +907,36 @@ function render(){
 /* ===== Bedienung: Fahrzeug ===== */
 function renderVeh(){
   $("vehs").innerHTML=Object.entries(VEH).map(([k,v])=>`<button data-veh="${k}" aria-pressed="${k===S.veh}">${v.name}<small>${v.sub}</small></button>`).join("");
-  document.querySelectorAll("[data-veh]").forEach(b=>b.onclick=()=>{if(b.dataset.veh===S.veh)return;S.veh=b.dataset.veh;
-    const v=V();S.items=S.items.filter(it=>it.x+it.l<=v.L+.01&&it.y+it.w<=v.W+.01);S.straps=[];S.lash=[];S.sel=S.selStrap=null;renderVeh();render()});
-  const p=P();
-  $("vehForm").innerHTML=FIELDS[V().kind].map(([k,l])=>`<label class="field">${l}<input type="number" id="vf-${k}" step="${k==="minShare"?1:k==="lpLC"?100:.05}" min="0" value="${p[k]}" inputmode="decimal"></label>`).join("");
-  FIELDS[V().kind].forEach(([k])=>$("vf-"+k).oninput=e=>{const x=parseFloat(e.target.value);if(!(x>=0)||(k==="lp"&&x<0.2))return;
-    S.over[S.veh]={...(S.over[S.veh]||{}),[k]:x};if(k==="lp"){S.straps=[];S.lash=[]}render()});
-  $("cw").max=V().W;
+  document.querySelectorAll("[data-veh]").forEach(b=>b.onclick=()=>{if(b.dataset.veh===S.veh)return;snap();S.veh=b.dataset.veh;
+    const v=V(),n=S.items.length;S.items=S.items.filter(it=>it.x+it.l<=v.L+.01&&it.y+it.w<=v.W+.01);const lost=n-S.items.length;
+    S.straps=[];S.lash=[];S.sel=S.selStrap=S.selLash=null;renderVeh();render();
+    if(lost)toast(`${lost} von ${n} Stück passen nicht auf dieses Fahrzeug und wurden entfernt. „Rückgängig“ holt sie zurück.`)});
+  const p=P(),INT=["lpn","lpLC","minShare"],q=lpSet();
+  $("lpSel").innerHTML=V().lps.map(k=>`<option value="${k}">${LPS[k].name}</option>`).join("")+(q.own?`<option value="own" selected>Eigene Angaben</option>`:"");
+  if(!q.own)$("lpSel").value=q.id;
+  drawLp();
+  $("vehForm").innerHTML=FIELDS[V().kind].map(([k,l])=>`<label class="field">${l}<input type="number" id="vf-${k}" step="${k==="lpLC"?100:INT.includes(k)?1:.05}" min="0" value="${+(+p[k]).toFixed(3)}" inputmode="decimal"></label>`).join("");
+  FIELDS[V().kind].forEach(([k])=>{const geo=["L","W","lpn","lpLC"].includes(k);
+    // Maße und Zurrpunkte erst übernehmen, wenn die Eingabe fertig ist, weil dabei Gurte neu gelegt werden müssen
+    $("vf-"+k)[geo?"onchange":"oninput"]=e=>{const x=parseFloat(e.target.value);if(!(x>=0))return;
+      if(geo){
+        if((k==="L"&&!(x>=1&&x<=16))||(k==="W"&&!(x>=1&&x<=3))||(k==="lpn"&&x>80)){toast("Dieser Wert ist nicht möglich");renderVeh();return}
+        if((k==="L"&&S.items.some(i=>i.x+i.l>x*100+.01))||(k==="W"&&S.items.some(i=>i.y+i.w>x*100+.01))){toast("Dafür steht noch Ladung im Weg. Erst verschieben oder entfernen.");renderVeh();return}
+        snap()}
+      const o=S.over[S.veh]={...(S.over[S.veh]||{}),[k]:x};
+      if(geo){if(k==="lpn"&&x>0&&!(lpSet().LC>0))toast("Bitte auch die Belastbarkeit je Zurrpunkt eintragen");
+        if(k==="lpLC"&&x>0&&o.lpn==null&&lpSet().q.LC===0)toast("Bitte auch die Anzahl der Zurrpunkt-Paare eintragen");
+        if(k!=="lpLC"){S.straps=[];S.lash=[]}renderVeh()}
+      render()}});
+  $("cw").max=V().W;$("cl").max=V().L;
 }
-$("vehReset").onclick=()=>{delete S.over[S.veh];S.straps=[];S.lash=[];renderVeh();render();toast("Beispielwerte wiederhergestellt")};
+function drawLp(){const q=lpSet(),pts=points(),dx=pts.length>1?(pts[pts.length-1]-pts[0])/(pts.length-1):0;
+  $("lpInfo").innerHTML=pts.length?`<b>${q.raster?`Lochrahmen, Raster ${q.raster} cm`:`${pts.length} Paar, Abstand etwa ${n0(dx)} cm`} · ${n0(q.LC)} daN je Punkt</b><br><span class="muted">${q.own?"Eigene Angaben. ":q.q.src+" "}Es gilt immer das Schild am Fahrzeug.${q.raster?"":" Lage gleichmäßig verteilt angenommen."}</span>`
+    :`<b>Keine Zurrpunkte hinterlegt</b><br><span class="muted">${q.q.src}</span>`}
+$("lpSel").onchange=e=>{if(e.target.value==="own")return;snap();S.lps[S.veh]=e.target.value;const o=S.over[S.veh];if(o){delete o.lpn;delete o.lpLC}S.straps=[];S.lash=[];S.selStrap=S.selLash=null;renderVeh();render();toast("Zurrpunkte geändert, Gurte bitte neu legen")};
+$("vehReset").onclick=()=>{snap();const o=S.over[S.veh]||{};delete S.over[S.veh];const v=V();
+  if(S.items.some(i=>i.x+i.l>v.L+.01||i.y+i.w>v.W+.01)){S.over[S.veh]=o;UNDO.pop();toast("Dafür steht noch Ladung im Weg. Erst verschieben oder entfernen.");return}
+  delete S.lps[S.veh];S.straps=[];S.lash=[];renderVeh();render();toast("Beispielwerte wiederhergestellt")};
 
 /* ===== Bedienung: Modus und Sicherung ===== */
 document.querySelectorAll("[data-mode]").forEach(b=>b.onclick=()=>{S.mode=b.dataset.mode;PATH=null;S.sel=S.selStrap=S.selLash=null;render()});
@@ -801,12 +945,13 @@ document.querySelectorAll("#kf button").forEach(b=>b.onclick=()=>{S.sec.kf=+b.da
 ["floor","cond","body"].forEach(k=>$(k).onchange=e=>{S.sec[k]=e.target.value;render()});
 $("stf").onchange=e=>{S.sec.stf=+e.target.value;S.straps.forEach(s=>s.stf=S.sec.stf);render();if(S.straps.length)toast(`Alle Gurte auf ${S.sec.stf} daN gesetzt`)};
 $("arm").onchange=e=>{S.sec.arm=e.target.checked;render()};
+$("armL").onchange=e=>{S.sec.armL=e.target.checked;render()};
 document.querySelectorAll("#tool button").forEach(b=>b.onclick=()=>{S.sec.tool=b.dataset.v;PATH=null;render()});
 $("lc").onchange=e=>{S.sec.lc=+e.target.value;S.lash.forEach(l=>l.lc=S.sec.lc);render();if(S.lash.length)toast(`Alle Direktzurrungen auf LC ${n0(S.sec.lc)} daN gesetzt`)};
-$("auto").onclick=()=>{if(!S.items.length){toast("Erst Ladung aufladen");return}autoSecure();S.selStrap=null;render();
-  const A=analyzeSec(),bad=A.groups.filter(g=>g.st==="bad").length+(A.head&&!A.head.ok?1:0);
+$("auto").onclick=()=>{if(!S.items.length){toast("Erst Ladung aufladen");return}if(!points().length){toast("Dieses Fahrzeug hat keine Zurrpunkte hinterlegt");return}snap();autoSecure();S.selStrap=null;render();
+  const A=analyzeSec(),bad=A.groups.filter(g=>g.st==="bad").length+A.walls.filter(w=>!w.ok).length;
   toast(bad?`${S.straps.length} Gurte gelegt, reicht aber nicht überall`:`${S.straps.length} Gurte gelegt`)};
-$("noStraps").onclick=()=>{S.straps=[];S.lash=[];S.selStrap=null;render()};
+$("noStraps").onclick=()=>{snap();S.straps=[];S.lash=[];S.selStrap=S.selLash=null;render()};
 
 /* ===== Bedienung: Ladegut ===== */
 function renderCargo(){
@@ -822,13 +967,13 @@ $("add").onclick=()=>{const c=CARGO[S.ctype],m=Math.round(+$("cm").value),h=Math
   if(!(l>=20&&w>=20)){toast("Bitte Länge und Breite eintragen");return}
   const done=addItems(S.ctype,l,w,mkLayers(m,h,z),n,$("cmat").value);S.sel=null;render();
   toast(done===n?`${done} Stellplatz${done>1?"e":""} beladen`:done?`Nur ${done} von ${n} passen noch`:"Kein Platz mehr auf der Ladefläche")};
-$("clear").onclick=()=>{S.items=[];S.straps=[];S.lash=[];S.sel=S.selStrap=null;render()};
-$("exGood").onclick=()=>{S.items=[];S.straps=[];S.lash=[];S.sel=null;const M=model(),v=V(),n=Math.floor(v.W/80)*Math.floor(v.L/120);
+$("clear").onclick=()=>{snap();S.items=[];S.straps=[];S.lash=[];S.sel=S.selStrap=null;render()};
+$("exGood").onclick=()=>{snap();S.items=[];S.straps=[];S.lash=[];S.sel=null;const M=model(),v=V(),n=Math.max(1,Math.floor(v.W/80)*Math.floor(v.L/120));
   grid("euro",Math.max(50,Math.floor(M.payload*900/n/50)*50),100,1,false);render();toast("Volle Ladung, von der Stirnwand aus gestellt")};
-$("exStack").onclick=()=>{S.items=[];S.straps=[];S.lash=[];S.sel=null;const M=model(),v=V(),n=Math.floor(v.W/80)*Math.floor(v.L/120)*2;
+$("exStack").onclick=()=>{snap();S.items=[];S.straps=[];S.lash=[];S.sel=null;const M=model(),v=V(),n=Math.floor(v.W/80)*Math.floor(v.L/120)*2;
   grid("euro",Math.max(50,Math.floor(M.payload*850/n/50)*50),110,2,false);render();toast("Zwei Lagen Europaletten")};
-$("exRear").onclick=()=>{S.items=[];S.straps=[];S.lash=[];S.sel=null;const k=S.veh;
-  grid("euro",k==="semi"?1500:k==="solo18"?1200:800,100,1,true,k==="semi"?4:2);render();toast("Schwere Teilladung ganz hinten")};
+$("exRear").onclick=()=>{snap();S.items=[];S.straps=[];S.lash=[];S.sel=null;const M=model(),v=V(),rows=v.L>1000?4:v.L>500?2:1,n=rows*Math.max(1,Math.floor(v.W/80));
+  grid("euro",Math.max(100,Math.floor(M.payload*1000*(v.L>1000?.7:.6)/n/50)*50),100,1,true,rows);render();toast("Schwere Teilladung ganz hinten")};
 
 /* ===== Bedienung: Auswahl ===== */
 $("selbar").addEventListener("input",e=>{const t=e.target,it=S.items.find(i=>i.id===S.sel);
@@ -843,7 +988,7 @@ $("selbar").addEventListener("click",e=>{const b=e.target.closest("[data-act]");
   if(act==="sdel"){S.straps=S.straps.filter(s=>s.id!==S.selStrap);S.selStrap=null;render();return}
   if(act==="ldel"){S.lash=S.lash.filter(l=>l.id!==S.selLash);S.selLash=null;render();return}
   const it=S.items.find(i=>i.id===S.sel);if(!it)return;
-  if(act==="del"){S.items=S.items.filter(i=>i.id!==S.sel);S.sel=null;render()}
+  if(act==="del"){snap();S.items=S.items.filter(i=>i.id!==S.sel);S.sel=null;render()}
   else if(act==="up"){const top=it.layers[it.layers.length-1];it.layers.push({...top});render();
     if(hgt(it)>P().H*100)toast("Achtung: Stapel ist höher als der Laderaum")}
   else if(act==="down"){if(it.layers.length>1){it.layers.pop();render()}}
@@ -874,7 +1019,9 @@ plan.addEventListener("pointerdown",e=>{
       if(dup){toast(`${LASHNAME[L.type]} ist an Nr. ${no(it)} schon angebracht`);S.selLash=dup.id;S.selStrap=null;render();return}
       if(gm.err){toast(gm.err);return}
       S.lash.push(L);S.selLash=L.id;S.selStrap=null;render();return}
-    const c=points().filter(x=>crosses(x,it)&&!usedX.has(x)).sort((a,b)=>Math.abs(a-px)-Math.abs(b-px));
+    if(!points().length){toast("Dieses Fahrzeug hat keine Zurrpunkte hinterlegt");return}
+    const near=points().filter(x=>crosses(x,it)&&!usedX.has(x)).sort((a,b)=>Math.abs(a-px)-Math.abs(b-px)),c=near.filter(x=>strapInfo({x,stf:1}).cr.includes(it));
+    if(near.length&&!c.length){toast(`Ein Gurt würde Nr. ${no(it)} nicht berühren, die Ladung daneben ist höher`);return}
     if(!c.length){toast(`Über Nr. ${no(it)} ist kein Zurrpunkt mehr frei`);return}
     const st={id:S.seq++,x:c[0],stf:+S.sec.stf};S.straps.push(st);S.selStrap=st.id;S.selLash=null;render();return}
   const g=e.target.closest("[data-id]");
@@ -908,35 +1055,80 @@ plan.addEventListener("pointerup",end);plan.addEventListener("pointercancel",end
 
 
 /* ===== Stufe 3: 3D-Ansicht und Fahrtest =====
-   Vereinfachtes Modell: Jede Ladeeinheit rutscht relativ zur Ladefläche mit
-   a = g·(c − μ) − (Rückhaltekraft der Gurte)/m, wobei die Gurt-Rückhaltekraft
-   genauso gerechnet wird wie in Stufe 2 (VDI: k·μ·ΣSTF·sin α, DIN: 2·μ·ΣSTF·sin α / fs).
-   Vollbremsung: c = 0,8 über die Bremsdauer v0/(0,8 g). Ausweichen: c = 0,5 für 1,6 s.
-   Formschluss zur Stirnwand blockiert nach vorne; überlastete Stirnwand gibt ca. 30 cm nach.
-   Seitenplanen werden nicht als Sicherung gerechnet. */
+   Vereinfachtes Modell: Jedes Ladegut rutscht mit a = (nötige Kraft − vorhandene Kraft)/m, beide Kräfte
+   kommen unverändert aus dem Nachweis in Stufe 2. Bei Stapeln wird die unterste Fuge bewegt, die nicht hält.
+   Vollbremsung: 0,8 g über die Bremsdauer v0/(0,8 g). Ausweichen: 0,5 g für 1,6 s.
+   Überlastete Stirnwand gibt ca. 30 cm nach. Seitenplanen werden nicht als Sicherung gerechnet. */
 let T3=null,threeState="none";
-const HEX={euro:0xd9b382,ind:0xc49a63,gibo:0x9fb1c7,ibc:0xcfe3f2,own:0xf3c39a};
-const VIEWS={persp:{th:0.78,ph:1.0,k:1.0,a:7},side:{th:0,ph:1.42,k:1.05,a:5},top:{th:0,ph:0.06,k:1.0,a:4},rear:{th:Math.PI/2,ph:1.25,k:0,a:16}};
+const VIEWS={persp:{th:-0.62,ph:1.29,k:.8,a:7},side:{th:0,ph:1.42,k:.95,a:5},top:{th:0,ph:0.06,k:1.0,a:4},rear:{th:Math.PI/2,ph:1.25,k:0,a:14}};
 // 3D-Grafik liegt der App bei (three.min.js, läuft ohne Internet); nur falls die Datei fehlt, aus dem Netz laden.
 function loadThree(){
   if(threeState!=="none")return;threeState="loading";
   const h=$("hud");h.hidden=false;h.className="hud";h.textContent="3D wird geladen …";
-  const ok=()=>{try{init3D();threeState="ok";h.hidden=true;render()}catch(e){threeState="fail";h.className="hud err";h.textContent="3D wird von diesem Gerät nicht unterstützt (WebGL fehlt)."}};
+  const ok=()=>{try{init3D();threeState="ok";h.hidden=true;render()}catch(e){console.error(e);threeState="fail";h.className="hud err";h.textContent="3D wird von diesem Gerät nicht unterstützt (WebGL fehlt)."}};
   const fail=()=>{threeState="fail";h.className="hud err";h.textContent="3D konnte nicht geladen werden. Internetverbindung prüfen."};
   const add=(src,onerr)=>{const sc=document.createElement("script");sc.src=src;sc.onload=ok;sc.onerror=onerr;document.head.appendChild(sc)};
+  if(window.THREE){setTimeout(ok);return}
   add("three.min.js",()=>add("https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js",fail));
 }
+const lin=c=>new THREE.Color(c).convertSRGBToLinear();
+/* --- Texturen: werden einmal gezeichnet, keine Bilddateien nötig --- */
+const TEX={};
+function tex(k){if(TEX[k])return TEX[k];
+  const c=document.createElement("canvas"),W=c.width=256,H=c.height=256,x=c.getContext("2d");let sd=7;const rnd=()=>(sd=(sd*16807)%2147483647)/2147483647;
+  const noise=(n,a,dark)=>{for(let i=0;i<n;i++){x.fillStyle=`rgba(${dark?"0,0,0":"255,255,255"},${rnd()*a})`;x.fillRect(rnd()*W,rnd()*H,1+rnd()*2,1+rnd()*2)}};
+  if(k==="carton"){x.fillStyle="#c79a63";x.fillRect(0,0,W,H);noise(2500,.06,true);x.fillStyle="rgba(235,215,170,.55)";x.fillRect(0,118,W,20);
+    x.strokeStyle="rgba(70,42,14,.75)";x.lineWidth=5;x.strokeRect(1,1,W-2,H-2);x.fillStyle="rgba(60,40,20,.55)";x.fillRect(182,186,44,30);x.fillStyle="#f4efe4";x.fillRect(24,176,70,48);x.fillStyle="#333";for(let i=0;i<11;i++)x.fillRect(30+i*5.4,182,1+rnd()*3,26)}
+  if(k==="wood"){x.fillStyle="#b98d58";x.fillRect(0,0,W,H);for(let i=0;i<70;i++){x.strokeStyle=`rgba(90,55,20,${.08+rnd()*.16})`;x.lineWidth=1+rnd()*2;const y=rnd()*H;x.beginPath();x.moveTo(0,y);x.bezierCurveTo(80,y+rnd()*10-5,170,y+rnd()*10-5,W,y);x.stroke()}}
+  if(k==="ply"){x.fillStyle="#5d4534";x.fillRect(0,0,W,H);noise(3000,.08,false);x.strokeStyle="rgba(20,12,6,.35)";x.lineWidth=1;for(let i=0;i<W;i+=8){x.beginPath();x.moveTo(i,0);x.lineTo(i,H);x.moveTo(0,i);x.lineTo(W,i);x.stroke()}x.strokeStyle="rgba(0,0,0,.6)";x.lineWidth=3;x.strokeRect(0,0,W,H)}
+  if(k==="asphalt"){x.fillStyle="#55595f";x.fillRect(0,0,W,H);noise(6000,.07,false);noise(6000,.12,true)}
+  if(k==="grass"){x.fillStyle="#6f8a4c";x.fillRect(0,0,W,H);noise(5000,.12,true);noise(4000,.12,false)}
+  if(k==="mesh"){x.clearRect(0,0,W,H);x.strokeStyle="#c3cbd3";x.lineWidth=13;for(let i=0;i<=W;i+=64){x.beginPath();x.moveTo(i,0);x.lineTo(i,H);x.moveTo(0,i);x.lineTo(W,i);x.stroke()}}
+  if(k==="curtain"){const g=x.createLinearGradient(0,0,W,0);for(let i=0;i<=8;i++)g.addColorStop(i/8,i%2?"#0c3a75":"#1c5cae");x.fillStyle=g;x.fillRect(0,0,W,H)}
+  if(k==="strap"){x.fillStyle="#f07d15";x.fillRect(0,0,W,H);x.fillStyle="#b8560a";x.fillRect(0,0,40,H);x.fillRect(216,0,40,H);x.fillStyle="rgba(0,0,0,.18)";for(let i=0;i<H;i+=12)x.fillRect(0,i,W,4)}
+  if(k==="lash"){x.fillStyle="#cf2468";x.fillRect(0,0,W,H);x.fillStyle="#8d1040";x.fillRect(0,0,40,H);x.fillRect(216,0,40,H);x.fillStyle="rgba(0,0,0,.18)";for(let i=0;i<H;i+=12)x.fillRect(0,i,W,4)}
+  if(k==="warn"){x.fillStyle="#d8232a";x.fillRect(0,0,W,H);x.fillStyle="#fff";for(let i=-1;i<4;i++){x.beginPath();x.moveTo(i*128,0);x.lineTo(i*128+64,0);x.lineTo(i*128-64+0,H);x.lineTo(i*128-128,H);x.fill()}}
+  const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.encoding=THREE.sRGBEncoding;t.anisotropy=4;return TEX[k]=t}
+const MAT={};
+function mat(k,o){if(MAT[k])return MAT[k];const q={roughness:.75,metalness:0,...o};if(q.color!=null)q.color=lin(q.color);if(q.emissive!=null)q.emissive=lin(q.emissive);const m=new THREE.MeshStandardMaterial(q);m.userData.keep=true;return MAT[k]=m}
+const M3={
+  paint:()=>mat("paint",{color:0x0b3a7a,roughness:.28,metalness:.35}),dark:()=>mat("dark",{color:0x23282f,roughness:.7}),black:()=>mat("black",{color:0x111418,roughness:.85}),
+  glass:()=>mat("glass",{color:0x1b2f42,roughness:.06,metalness:.6}),steel:()=>mat("steel",{color:0x59636f,roughness:.5,metalness:.5}),alu:()=>mat("alu",{color:0xc9d0d7,roughness:.35,metalness:.7}),
+  frame:()=>mat("frame",{color:0x2f3742,roughness:.6,metalness:.3}),ply:()=>mat("ply",{map:tex("ply"),roughness:.8}),wood:()=>mat("wood",{map:tex("wood"),roughness:.9}),carton:()=>mat("carton",{map:tex("carton"),roughness:.9}),
+  white:()=>mat("white",{color:0xe9edf1,roughness:.55}),wall:()=>mat("wall",{color:0xe9edf1,roughness:.4,transparent:true,opacity:.2,side:THREE.DoubleSide,depthWrite:false}),
+  lamp:()=>mat("lamp",{color:0xffffff,emissive:0xfff3cf,emissiveIntensity:.8}),red:()=>mat("red",{color:0xb5121b,emissive:0x9a0d14,emissiveIntensity:.5}),amber:()=>mat("amber",{color:0xf39a1d,emissive:0xc86f00,emissiveIntensity:.4}),
+  mesh:()=>mat("mesh",{map:tex("mesh"),transparent:true,alphaTest:.4,side:THREE.DoubleSide,metalness:.5,roughness:.5}),parts:()=>mat("parts",{color:0x48525e,roughness:.7,metalness:.4}),
+  tank:()=>mat("tank",{color:0xf3f7fa,roughness:.35,transparent:true,opacity:.92}),curtain:()=>mat("curtain",{map:tex("curtain"),roughness:.6}),
+  strap:()=>mat("strap",{map:tex("strap"),roughness:.8,side:THREE.DoubleSide}),lash:()=>mat("lash",{map:tex("lash"),roughness:.8,side:THREE.DoubleSide}),warn:()=>mat("warn",{map:tex("warn"),roughness:.5})
+};
+/* Quader, Texturkoordinaten in Metern (tu = Kantenlänge einer Texturkachel) */
+function boxGeo(w,h,d,tu=1){const g=new THREE.BoxGeometry(w,h,d),u=g.attributes.uv,D=[[d,h],[d,h],[w,d],[w,d],[w,h],[w,h]];
+  if(tu)for(let i=0;i<24;i++){const [a,b]=D[i>>2],t=typeof tu==="number"?[tu,tu]:tu;u.setXY(i,u.getX(i)*Math.max(1,Math.round(a/t[0])),u.getY(i)*Math.max(1,Math.round(b/t[1])))}return g}
+/* Viele Quader zu einem Netz verschmelzen: [w,h,d,x,y,z] */
+function merged(list,tu=1){const P=[],N=[],U=[],I=[];let o=0;
+  list.forEach(([w,h,d,x,y,z])=>{const g=boxGeo(w,h,d,tu),p=g.attributes.position,n=g.attributes.normal,u=g.attributes.uv;
+    for(let i=0;i<24;i++){P.push(p.getX(i)+x,p.getY(i)+y,p.getZ(i)+z);N.push(n.getX(i),n.getY(i),n.getZ(i));U.push(u.getX(i),u.getY(i))}
+    for(const i of g.index.array)I.push(i+o);o+=24});
+  const G=new THREE.BufferGeometry();G.setAttribute("position",new THREE.Float32BufferAttribute(P,3));G.setAttribute("normal",new THREE.Float32BufferAttribute(N,3));G.setAttribute("uv",new THREE.Float32BufferAttribute(U,2));G.setIndex(I);return G}
 function init3D(){
   const cv=$("c3d"),r=new THREE.WebGLRenderer({canvas:cv,antialias:true});
-  r.setPixelRatio(Math.min(2,window.devicePixelRatio||1));
-  const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(38,16/9,0.1,500);
-  scene.add(new THREE.HemisphereLight(0xffffff,0x6a7380,0.9));
-  const dl=new THREE.DirectionalLight(0xffffff,0.65);dl.position.set(8,20,14);scene.add(dl);
-  T3={r,scene,cam,orb:{th:0.78,ph:1.0,rad:20},tgt:new THREE.Vector3(),anim:null,plan:null};
+  r.setPixelRatio(Math.min(2,window.devicePixelRatio||1));r.outputEncoding=THREE.sRGBEncoding;r.toneMapping=THREE.ACESFilmicToneMapping;r.toneMappingExposure=.82;
+  r.shadowMap.enabled=true;r.shadowMap.type=THREE.PCFSoftShadowMap;
+  const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(34,16/9,0.1,600);
+  // Himmel als Verlauf, zugleich Umgebung für Spiegelungen auf Lack und Glas
+  const c=document.createElement("canvas");c.width=16;c.height=256;const x=c.getContext("2d"),gr=x.createLinearGradient(0,0,0,256);
+  [[0,"#4d8fd0"],[.42,"#bcdaf0"],[.5,"#eef4f8"],[.505,"#8a957c"],[1,"#5d6750"]].forEach(([p,q])=>gr.addColorStop(p,q));x.fillStyle=gr;x.fillRect(0,0,16,256);
+  const sky=new THREE.CanvasTexture(c);sky.encoding=THREE.sRGBEncoding;
+  const dome=new THREE.Mesh(new THREE.SphereGeometry(400,24,24),new THREE.MeshBasicMaterial({map:sky,side:THREE.BackSide,fog:false,toneMapped:false}));scene.add(dome);
+  const es=new THREE.Scene();es.add(dome.clone());const pm=new THREE.PMREMGenerator(r);scene.environment=pm.fromScene(es,0,.1,1000).texture;pm.dispose();
+  scene.fog=new THREE.Fog(lin(0xdfe9f0),60,260);
+  scene.add(new THREE.HemisphereLight(0xffffff,0x8a8f7a,.25));
+  const dl=new THREE.DirectionalLight(0xfff4e2,2.1);dl.castShadow=true;dl.shadow.mapSize.set(2048,2048);dl.shadow.bias=-.0004;dl.shadow.normalBias=.02;scene.add(dl);scene.add(dl.target);
+  T3={r,scene,cam,dl,orb:{th:0.78,ph:1.0,rad:20},tgt:new THREE.Vector3(),anim:null,plan:null,dirty:true};
   const ptrs=new Map();let pinch=0;
   cv.addEventListener("pointerdown",e=>{try{cv.setPointerCapture(e.pointerId)}catch(_){}ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});pinch=0});
   cv.addEventListener("pointermove",e=>{const p=ptrs.get(e.pointerId);if(!p)return;
-    if(ptrs.size===1){T3.orb.th-=(e.clientX-p.x)*0.008;T3.orb.ph=Math.min(1.53,Math.max(0.04,T3.orb.ph-(e.clientY-p.y)*0.008))}
+    if(ptrs.size===1){T3.orb.th-=(e.clientX-p.x)*0.008;T3.orb.ph=Math.min(1.5,Math.max(0.04,T3.orb.ph-(e.clientY-p.y)*0.008))}
     p.x=e.clientX;p.y=e.clientY;
     if(ptrs.size===2){const [a,b]=[...ptrs.values()],d=Math.hypot(a.x-b.x,a.y-b.y);if(pinch)T3.orb.rad=clampR(T3.orb.rad*pinch/d);pinch=d}
     placeCam()});
@@ -946,185 +1138,255 @@ function init3D(){
   size3D();requestAnimationFrame(loop);
 }
 const clampR=r=>Math.min(90,Math.max(3,r));
-function size3D(){if(!T3)return;const st=$("stage"),w=st.clientWidth,h=st.clientHeight;if(!w||!h)return;T3.r.setSize(w,h,false);T3.cam.aspect=w/h;T3.cam.updateProjectionMatrix()}
-function placeCam(){const o=T3.orb,t=T3.tgt;T3.cam.position.set(t.x+o.rad*Math.sin(o.ph)*Math.sin(o.th),t.y+o.rad*Math.cos(o.ph),t.z+o.rad*Math.sin(o.ph)*Math.cos(o.th));T3.cam.lookAt(t)}
-function setView(k){const v=VIEWS[k],L=V().L/100;T3.tgt.set(k==="rear"?L*0.8:L*0.45,(T3.deck||1.2)+0.9,0);T3.orb.th=v.th;T3.orb.ph=v.ph;T3.orb.rad=clampR(L*v.k+v.a);placeCam()}
-function disposeTree(o){o.traverse(c=>{if(c.geometry)c.geometry.dispose();if(c.material){(Array.isArray(c.material)?c.material:[c.material]).forEach(m=>{if(m.map)m.map.dispose();m.dispose()})}})}
+function size3D(){if(!T3)return;const st=$("stage"),w=st.clientWidth,h=st.clientHeight;if(!w||!h)return;T3.r.setSize(w,h,false);T3.cam.aspect=w/h;T3.cam.updateProjectionMatrix();T3.dirty=true}
+function placeCam(){const o=T3.orb,t=T3.tgt;T3.cam.position.set(t.x+o.rad*Math.sin(o.ph)*Math.sin(o.th),Math.max(.25,t.y+o.rad*Math.cos(o.ph)),t.z+o.rad*Math.sin(o.ph)*Math.cos(o.th));T3.cam.lookAt(t);T3.dirty=true}
+function setView(k){const v=VIEWS[k],L=V().L/100,ex=Math.max(1,1.5/T3.cam.aspect);T3.tgt.set(k==="rear"?L*0.8:L*0.45-.8,(T3.deck||1.2)+0.6,0);T3.orb.th=v.th;T3.orb.ph=v.ph;T3.orb.rad=clampR((L*v.k+v.a)*ex);placeCam()}
+function disposeTree(o){o.traverse(c=>{if(c.geometry)c.geometry.dispose();if(c.material&&!c.material.userData.keep){if(c.material.map)c.material.map.dispose();c.material.dispose()}})}
 function labelSprite(txt){
   const c=document.createElement("canvas");c.width=128;c.height=64;const x=c.getContext("2d");
-  x.fillStyle="rgba(11,50,102,.9)";x.beginPath();if(x.roundRect)x.roundRect(4,4,120,56,14);else x.rect(4,4,120,56);x.fill();
+  x.fillStyle="rgba(11,50,102,.92)";x.beginPath();if(x.roundRect)x.roundRect(4,4,120,56,14);else x.rect(4,4,120,56);x.fill();
   x.fillStyle="#fff";x.font="bold 38px system-ui,sans-serif";x.textAlign="center";x.textBaseline="middle";x.fillText(txt,64,34);
-  const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),depthTest:false}));sp.scale.set(0.56,0.28,1);sp.renderOrder=5;return sp;
+  const t=new THREE.CanvasTexture(c);t.encoding=THREE.sRGBEncoding;
+  const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:t,depthTest:false,toneMapped:false,fog:false}));sp.scale.set(0.5,0.25,1);sp.renderOrder=5;return sp;
+}
+/* Fahrerhaus: Seitenprofil quer ausgezogen. x0 = Front, cl = Länge, h = Dachhöhe, w = Breite */
+function cab3D(par,x0,cl,h,w,van){
+  const g=new THREE.Group();g.position.x=x0;par.add(g);
+  const add=(geo,m,x=0,y=0,z=0)=>{const q=new THREE.Mesh(geo,m);q.position.set(x,y,z);q.castShadow=q.receiveShadow=true;g.add(q);return q};
+  const pr=van?[[.08,.42],[0,.62],[.04,1.02],[.5,1.22],[1.0,h-.12],[1.25,h],[cl,h],[cl,.42]]:[[.1,.42],[0,.6],[0,1.72],[.2,h-.42],[.42,h-.06],[.62,h],[cl,h],[cl,.72],[1.0,.72],[1.0,.42]];
+  const ext=(p,d,m,b)=>{const s=new THREE.Shape();p.forEach(([x,y],i)=>i?s.lineTo(x,y):s.moveTo(x,y));s.closePath();
+    const e=new THREE.ExtrudeGeometry(s,{depth:d,bevelEnabled:!!b,bevelSize:b||0,bevelThickness:b||0,bevelSegments:3});return add(e,m,0,0,-d/2)};
+  ext(pr,w-.12,M3.paint(),.05);
+  // Frontscheibe, Seitenscheiben
+  const [a,b]=van?[[.56,1.26],[.98,h-.16]]:[[.005,1.8],[.19,h-.5]],nx=-.065,ny=.03;
+  ext([[a[0]+nx,a[1]+ny],[b[0]+nx,b[1]+ny],[b[0]+nx+.05,b[1]+ny],[a[0]+nx+.05,a[1]+ny]],w-.2,M3.glass());
+  const top=Math.min(h-.5,2.75),sw=van?[[.75,1.3],[1.1,h-.2],[Math.min(cl-.15,1.9),h-.2],[Math.min(cl-.15,1.9),1.3]]:[[.22,1.78],[.36,top],[1.12,top],[1.12,1.78]];
+  [1,-1].forEach(z=>{const q=ext(sw,.02,M3.glass());q.position.z=z*(w/2)-.01+(z*.002)});
+  if(van){add(boxGeo(.06,.2,w*.6),M3.black(),-.03,.82,0);[1,-1].forEach(z=>add(boxGeo(.12,.16,.3),M3.lamp(),.03,.92,z*(w/2-.25)))}
+  else{
+    add(merged([0,1,2,3,4].map(i=>[.05,.09,w*.62,-.055,.98+i*.145,0])),M3.alu());add(boxGeo(.04,.86,w*.68),M3.black(),-.045,1.27,0);
+    add(boxGeo(.2,.38,w-.02),M3.dark(),.02,.6,0);
+    [1,-1].forEach(z=>{add(boxGeo(.1,.17,.42),M3.lamp(),-.075,.72,z*(w/2-.32));add(boxGeo(.08,.07,.18),M3.amber(),-.07,.56,z*(w/2-.2))});
+    add(boxGeo(.2,.04,w-.2),M3.dark(),.06,h-.42,0);
+    [1,-1].forEach(z=>add(merged([[.36,.05,.24,.75,.62,z*(w/2-.08)],[.36,.05,.22,.75,.95,z*(w/2-.06)]]),M3.alu()))}
+  [1,-1].forEach(z=>{add(boxGeo(.13,van?.24:.55,.2),M3.black(),van?.85:.1,van?1.42:2.15,z*(w/2+.17));add(boxGeo(.05,.04,.2),M3.black(),van?.85:.12,van?1.42:2.38,z*(w/2+.06))});
 }
 function build3D(){
   const {scene}=T3;
   ["veh","road"].forEach(k=>{if(T3[k]){scene.remove(T3[k]);disposeTree(T3[k])}});
-  const v=V(),M=model(),p=P(),L=v.L/100,W=v.W/100,deck=v.kind==="semi"?1.22:1.15,H=p.H;
-  T3.L=L;T3.W=W;T3.deck=deck;
-  const css=getComputedStyle(document.documentElement);
-  scene.background=new THREE.Color((css.getPropertyValue("--soft")||"#e7ecf3").trim());
+  const v=V(),M=model(),p=P(),L=v.L/100,W=v.W/100,deck=v.deck||1.2,H=p.H,hw=Math.min(p.hw,H),wr=v.wr||.5,tr=v.kind==="trailer"||v.kind==="tandem",lo=lpOut()/100+.01,van=v.L<400;
+  T3.L=L;T3.W=W;T3.deck=deck;T3.lo=lo;
   const veh=new THREE.Group(),road=new THREE.Group();
-  const lam=c=>new THREE.MeshLambertMaterial({color:c});
-  const box=(w,h,d,c,x,y,z,par)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),typeof c==="number"?lam(c):c);m.position.set(x,y,z);(par||veh).add(m);return m};
-  // Straße
-  box(400,0.02,14,0x5a6068,40,-0.01,0,road);
-  for(let i=-15;i<40;i++){box(4,0.01,0.14,0xf2f2f2,i*12,0.005,W/2+2.2,road);box(4,0.01,0.14,0xf2f2f2,i*12,0.005,-W/2-2.2,road)}
-  box(400,0.01,0.16,0xf2f2f2,40,0.006,W/2+5.6,road);box(400,0.01,0.16,0xf2f2f2,40,0.006,-W/2-5.6,road);
-  // Räder
-  const wheelMat=lam(0x22262c),rimMat=lam(0x9aa3ad);
-  const wheel=(x,z,wd)=>{const g=new THREE.Mesh(new THREE.CylinderGeometry(0.5,0.5,wd,24),wheelMat);g.rotation.x=Math.PI/2;g.position.set(x,0.5,z);veh.add(g);
-    const rm=new THREE.Mesh(new THREE.CylinderGeometry(0.28,0.28,wd+0.02,16),rimMat);rm.rotation.x=Math.PI/2;rm.position.set(x,0.5,z);veh.add(rm)};
-  M.axles.forEach((a,i)=>{const xs=a.tri?[a.pos-1.31,a.pos,a.pos+1.31]:[a.pos];const twin=i>0;
-    xs.forEach(x=>{wheel(x,W/2-(twin?0.33:0.25),twin?0.6:0.36);wheel(x,-W/2+(twin?0.33:0.25),twin?0.6:0.36)})});
-  // Fahrerhaus und Rahmen
-  const f=M.axles[0].pos,c0=f-1.4,c1=v.kind==="semi"?f+0.95:-0.15,cabC=0x0b3266;
-  box(c1-c0,2.55,2.45,cabC,(c0+c1)/2,1.05+1.275,0);
-  box(0.05,1.0,2.15,0x9cc2e6,c0-0.01,2.75,0);
-  box(0.3,0.25,2.45,0x2d3440,c0+0.15,0.95,0);
-  if(v.kind==="semi"){const aa=M.axles[1].pos;box(aa+0.9-c1,0.3,0.95,0x2d3440,(c1+aa+0.9)/2,0.9,0)}
-  box(L,0.22,0.9,0x2d3440,L/2,deck-0.25,0);
-  // Ladefläche, Außenrahmen, Zurrpunkte
-  box(L,0.12,W,0x8a6a48,L/2,deck-0.06,0);
-  box(L,0.2,0.06,0x39424f,L/2,deck-0.14,W/2+0.03);box(L,0.2,0.06,0x39424f,L/2,deck-0.14,-W/2-0.03);
-  const lpM=lam(0xc9cfd6);points().forEach(x=>{box(0.06,0.05,0.04,lpM,x/100,deck-0.06,W/2+0.08);box(0.06,0.05,0.04,lpM,x/100,deck-0.06,-W/2-0.08)});
-  // Aufbau: Stirnwand, Rungen, Dachrahmen
-  const hb=new THREE.Group();hb.position.set(-0.05,deck,0);veh.add(hb);
-  box(0.1,H,W,new THREE.MeshLambertMaterial({color:0x5c6b7f}),0,H/2,0,hb);
-  const steel=0x39424f;
-  [[L,W/2],[L,-W/2]].forEach(([x,z])=>box(0.08,H,0.08,steel,x-0.04,deck+H/2,z));
-  box(L,0.07,0.07,steel,L/2,deck+H,W/2);box(L,0.07,0.07,steel,L/2,deck+H,-W/2);box(0.07,0.07,W,steel,L,deck+H,0);
-  // Ladung
-  T3.items=new Map();
-  const edgeM=new THREE.LineBasicMaterial({color:0x1b2430,transparent:true,opacity:.55});
+  const mesh=(g,m,x=0,y=0,z=0,par=veh,cast=true)=>{const q=new THREE.Mesh(g,m);q.position.set(x,y,z);q.castShadow=cast;q.receiveShadow=true;par.add(q);return q};
+  const box=(w,h,d,m,x,y,z,par,tu)=>mesh(boxGeo(w,h,d,tu),m,x,y,z,par);
+  // --- Straße (Muster wiederholt sich alle 48 m) ---
+  const ga=mat("asphalt",{map:tex("asphalt"),roughness:.95}),gg=mat("grass",{map:tex("grass"),roughness:1}),wl=mat("line",{color:0xf2f2ee,roughness:.8});
+  const flat=(w,d,m,x,y,z,t)=>{const g=new THREE.PlaneGeometry(w,d),u=g.attributes.uv;for(let i=0;i<4;i++)u.setXY(i,u.getX(i)*w/t,u.getY(i)*d/t);const q=mesh(g,m,x,y,z,road,false);q.rotation.x=-Math.PI/2;return q};
+  flat(768,600,gg,0,-.06,0,12);flat(768,11.4,ga,0,0,1.75,2.5);
+  const dash=[];for(let i=-24;i<24;i++)dash.push([5,.012,.14,i*12,.004,3.6]);
+  mesh(merged(dash),wl,0,0,0,road,false);mesh(merged([[768,.012,.18,0,.004,-3.6],[768,.012,.18,0,.004,7.15]]),wl,0,0,0,road,false);
+  const rail=[[768,.3,.05,0,.62,-5]];for(let i=-60;i<60;i++)rail.push([.1,.75,.08,i*4,.3,-5.06]);mesh(merged(rail),M3.alu(),0,0,0,road);
+  const tG=new THREE.ConeGeometry(1.7,5.2,9),tM=mat("tree",{color:0x3f6238,roughness:1}),sG=new THREE.CylinderGeometry(.16,.2,1.4,7),spots=[];
+  for(let k=-5;k<5;k++)[[3,-13,1],[13,-22,1.35],[22,-15,.85],[31,-26,1.5],[41,-14,1.1],[9,17,1.05],[27,23,1.3],[38,16,.9]].forEach(([x,z,q])=>spots.push([x+k*48,z,q]));
+  const tI=new THREE.InstancedMesh(tG,tM,spots.length),sI=new THREE.InstancedMesh(sG,M3.wood(),spots.length),mx=new THREE.Matrix4();
+  spots.forEach(([x,z,q],i)=>{tI.setMatrixAt(i,mx.makeScale(q,q,q).setPosition(x,3.6*q,z));sI.setMatrixAt(i,mx.makeScale(q,q,q).setPosition(x,.7*q,z))});tI.frustumCulled=sI.frustumCulled=false;road.add(tI,sI);
+  // --- Räder ---
+  const tire=(x,z,wd)=>{const s=z>0?1:-1,g=new THREE.Group();g.position.set(x,wr,z);g.rotation.x=Math.PI/2;veh.add(g);
+    mesh(new THREE.CylinderGeometry(wr,wr,wd,32),M3.black(),0,0,0,g);mesh(new THREE.CylinderGeometry(wr*.62,wr*.62,wd+.012,28),M3.alu(),0,0,0,g);
+    mesh(new THREE.CylinderGeometry(wr*.44,wr*.5,wd+.02,28),M3.steel(),0,0,0,g);mesh(new THREE.CylinderGeometry(wr*.2,wr*.24,.1,16),M3.alu(),0,s*(wd/2+.03),0,g)};
+  M.axles.forEach((a,i)=>{if(a.hitch)return;const n=a.n||1,twin=!tr&&v.L>400&&i===1;
+    for(let k=0;k<n;k++){const x=a.pos+(k-(n-1)/2)*(a.sp||0),wd=wr<.4?.22:twin?.58:.34;[1,-1].forEach(z=>tire(x,z*(W/2-wd/2-(i||tr?.02:van?.01:-.02)),wd));
+      box(.13,.13,W-.5,M3.frame(),x,wr,0);
+      if(i>0||tr)[1,-1].forEach(z=>{const f=new THREE.Mesh(new THREE.CylinderGeometry(wr+.07,wr+.07,wd,20,1,true,Math.PI,Math.PI),M3.dark());f.material.side=THREE.DoubleSide;f.rotation.set(Math.PI/2,0,0);f.rotation.order="XYZ";f.position.set(x,wr,z*(W/2-wd/2-.02));f.rotation.y=Math.PI/2;f.visible=wr+.07+wr<deck-.05;veh.add(f)})}});
+  // --- Zugfahrzeug, Rahmen ---
+  const f=M.axles[0].pos;
+  if(tr){const zl=v.kind==="tandem"?-p.off:-2.3;[1,-1].forEach(z=>{const g=boxGeo(Math.hypot(2.2,.45),.12,.1),q=mesh(g,M3.frame(),zl/2-.02,.85,z*.24);q.rotation.y=-z*Math.atan2(.42,2.2)});
+    const ring=mesh(new THREE.TorusGeometry(.1,.035,10,24),M3.steel(),zl-.1,.85,0);ring.rotation.x=Math.PI/2}
+  else{const c0=f-(van?.95:1.4),c1=v.kind==="semi"?f+0.95:-0.14;cab3D(veh,c0,c1-c0,van?2.35:v.kind==="semi"?3.65:v.L<650?2.75:3.05,Math.min(W+.02,van?2.0:2.48),van)}
+  if(v.kind==="semi"){const aa=M.axles[1].pos;[1,-1].forEach(z=>box(aa+1.1-f,.26,.09,M3.frame(),(f+aa+1.1)/2,.86,z*.4));box(1,.09,.9,M3.black(),aa-.55,1.03,0);
+    [1,-1].forEach(z=>{const t=mesh(new THREE.CylinderGeometry(.3,.3,1.0,20),M3.alu(),f+1.65,.72,z*.88);t.rotation.z=Math.PI/2});
+    box(.12,.75,.12,M3.steel(),p.kp+2.6,.68,.75);box(.12,.75,.12,M3.steel(),p.kp+2.6,.68,-.75);box(.3,.05,.3,M3.steel(),p.kp+2.6,.3,.75);box(.3,.05,.3,M3.steel(),p.kp+2.6,.3,-.75)}
+  if(!tr)[1,-1].forEach(z=>{const q=mesh(new THREE.RingGeometry(wr-.02,wr+.09,28),M3.black(),f,wr+.02,z*((van?2.0:2.48)/2+.006));if(z<0)q.rotation.y=Math.PI});
+  const fx=tr||v.kind==="semi"?0:f;[1,-1].forEach(z=>box(L-.1-fx,.2,.09,M3.frame(),(L-.1+fx)/2,deck-.28,z*.42));
+  // Unterfahrschutz seitlich und hinten, Leuchten, Warntafeln
+  const ax=M.axles[M.axles.length-1],r0=v.kind==="semi"?p.kp+3.1:tr&&v.kind!=="tandem"?f+wr+.25:Math.max(.3,f+wr+.3),r1=ax.pos-((ax.n||1)-1)/2*(ax.sp||0)-wr-.2;
+  if(r1-r0>.6)[1,-1].forEach(z=>mesh(merged([[r1-r0,.09,.03,(r0+r1)/2,.62,z*(W/2-.03)],[r1-r0,.09,.03,(r0+r1)/2,.88,z*(W/2-.03)]]),M3.alu()));
+  box(.1,.12,W-.2,M3.steel(),L-.1,.52,0);
+  [1,-1].forEach(z=>{box(.06,.12,.4,M3.red(),L+.03,deck-.3,z*(W/2-.3));box(.065,.12,.12,M3.amber(),L+.03,deck-.3,z*(W/2-.6))});
+  // --- Ladefläche, Außenrahmen, Zurrpunkte ---
+  box(L,.06,W,M3.ply(),L/2,deck-.03,0,veh,1.25);
+  [1,-1].forEach(z=>box(L,.17,.05,v.open?M3.alu():M3.frame(),L/2,deck-.1,z*(W/2+.02)));box(.05,.17,W,M3.frame(),L+.02,deck-.1,0);
+  const PT=points(),rs=lpSet().raster,lpG=[];
+  if(!v.box)PT.forEach(x=>[1,-1].forEach(z=>lpG.push(rs?[.045,.06,.012,x/100,deck-.1,z*(W/2+.046)]:[.1,.025,.02,x/100,deck-.13,z*(W/2+.07)],...(rs?[]:[[.02,.08,.02,x/100-.045,deck-.09,z*(W/2+.06)],[.02,.08,.02,x/100+.045,deck-.09,z*(W/2+.06)]]))));
+  else PT.forEach(x=>[1,-1].forEach(z=>lpG.push([.1,.07,.02,x/100,deck+.05,z*(W/2-.01)])));
+  if(lpG.length)mesh(merged(lpG),rs?M3.black():M3.alu());
+  // --- Aufbau ---
+  const hb=new THREE.Group();hb.position.set(-.04,deck,0);veh.add(hb);
+  box(.06,hw,W,v.open?M3.alu():M3.white(),0,hw/2,0,hb);
+  if(v.open)mesh(merged(Array.from({length:Math.max(1,Math.floor(hw/.2))},(_,i)=>[.012,.012,W,.035,.1+i*.2,0])),M3.steel(),0,0,0,hb);
+  if(v.box){[1,-1].forEach(z=>{const q=box(L,H,.05,M3.wall(),L/2,deck+H/2,z*(W/2+.025));q.castShadow=false});const q=box(L,.05,W,M3.wall(),L/2,deck+H+.03,0);q.castShadow=false;
+    mesh(merged([[L,.07,.06,L/2,deck+H+.03,W/2+.03],[L,.07,.06,L/2,deck+H+.03,-W/2-.03],[L,.07,.06,L/2,deck+.02,W/2+.055],[L,.07,.06,L/2,deck+.02,-W/2-.055],[.08,H,.07,L,deck+H/2,W/2+.03],[.08,H,.07,L,deck+H/2,-W/2-.03],[.08,.09,W,L,deck+H+.02,0]]),M3.white());
+    if(L>12){box(.5,1.5,W-.5,M3.white(),-.32,deck+H-.85,0);box(.02,.7,W-.8,M3.dark(),-.58,deck+H-.75,0)}
+    [1,-1].forEach(z=>{const d=box(1.2,H-.05,.05,M3.white(),L-.6,deck+H/2,z*(W/2+.1))})}
+  else if(!v.open){const st=[],hs=.09;[W/2,-W/2].forEach(z=>{st.push([L,.1,.07,L/2,deck+H,z],[.09,H,.09,L-.045,deck+H/2,z],[.09,H,.09,0,deck+H/2,z]);const n=L>10?3:1;for(let i=1;i<=n;i++)st.push([.07,H,.05,L*i/(n+1),deck+H/2,z+Math.sign(z)*.03])});
+    st.push([hs,hs,W,L-.045,deck+H,0]);mesh(merged(st),M3.alu());
+    const bows=[];for(let i=1;i<L/.7;i++)bows.push([.03,.03,W,i*.7,deck+H+.03,0]);mesh(merged(bows),M3.steel(),0,0,0,veh,false);
+    // Plane, zur Seite geschoben
+    [1,-1].forEach(z=>{const g=boxGeo(.75,H-.05,.12,0),q=mesh(g,M3.curtain(),L-.5,deck+H/2-.05,z*(W/2+.07))})}
+  else if(van){[1,-1].forEach(z=>{const b=mesh(merged([[L,.36,.03,L/2,-.2,0],[L,.02,.045,L/2,-.03,0],[L,.02,.045,L/2,-.2,0]]),M3.alu(),0,deck,z*(W/2+.075))})}
+  if(!van)[1,-1].forEach(z=>box(.02,.28,.28,M3.warn(),L+.05,deck-.33,z*(W/2-.95),veh,0));
+  // --- Ladung ---
+  T3.items=new Map();const PG={},pal=(l,w,h)=>{const k=[l,w,h].join();if(PG[k])return PG[k];const al=l>=w,a=al?l:w,b=al?w:l,e=[],q=(sa,sh,sb,x,y,z)=>e.push(al?[sa,sh,sb,x,y,z]:[sb,sh,sa,z,y,x]);
+    [-1,0,1].forEach(j=>{const z=j*(b/2-.05);q(a,.022,.1,0,.011,z);[-1,0,1].forEach(i=>q(.13,h-.066,.1,i*(a/2-.065),.022+(h-.066)/2,z))});[-1,0,1].forEach(i=>q(.13,.022,b,i*(a/2-.065),h-.033,0));
+    const n=Math.max(5,Math.round(b/.17));for(let i=0;i<n;i++)q(a,.022,b/n*.8,0,h-.011,-b/2+b/n*(i+.5));return PG[k]=merged(e,.6)};
   S.items.forEach(it=>{
-    const g=new THREE.Group(),l=it.l/100,w=it.w/100,cx=(it.x+it.l/2)/100,cz=(it.y+it.w/2)/100-W/2;
+    const g=new THREE.Group(),l=it.l/100,w=it.w/100,cx=(it.x+it.l/2)/100,cz=(it.y+it.w/2)/100-W/2,lays=[];
     g.position.set(cx,deck,cz);veh.add(g);
-    let y=0;it.layers.forEach(Ly=>{const h=Ly.h/100;
-      const pal=it.type==="euro"||it.type==="ind"||it.type==="own",base=it.type==="ibc"?0.15:pal?0.144:0;
-      if(base){box(l,base,w,it.type==="ibc"?0x4a525c:0xa47c4f,0,y+base/2,0,g)}
-      const gh=Math.max(0.02,h-base),gm=box(l*0.97,gh,w*0.97,new THREE.MeshLambertMaterial({color:HEX[it.type],transparent:it.type==="gibo",opacity:it.type==="gibo"?.85:1}),0,y+base+gh/2,0,g);
-      const e=new THREE.LineSegments(new THREE.EdgesGeometry(gm.geometry),edgeM);e.position.copy(gm.position);g.add(e);
+    let y=0;it.layers.forEach(Ly=>{const h=Ly.h/100,q=new THREE.Group();q.position.y=y;g.add(q);lays.push(q);
+      if(it.type==="gibo"){const b=Math.min(.12,h*.2);
+        mesh(merged([[l,.03,w,0,b,0],...[[1,1],[1,-1],[-1,1],[-1,-1]].flatMap(([a,c])=>[[.05,h,.05,a*(l/2-.025),h/2,c*(w/2-.025)],[.1,.03,.1,a*(l/2-.05),.015,c*(w/2-.05)]]),[l,.04,.03,0,h-.02,w/2-.015],[l,.04,.03,0,h-.02,-w/2+.015],[.03,.04,w,l/2-.015,h-.02,0],[.03,.04,w,-l/2+.015,h-.02,0]]),M3.steel(),0,0,0,q);
+        const m=mesh(boxGeo(l-.03,h-b,w-.03,.2),M3.mesh(),0,b+(h-b)/2,0,q,false);mesh(boxGeo(l-.12,(h-b)*.72,w-.12),M3.parts(),0,b+(h-b)*.36,0,q)}
+      else if(it.type==="ibc"&&h>.4){const b=.15,cage=[],th=h-b;
+        mesh(merged([[l,.03,w,0,b-.015,0],...[-1,0,1].flatMap(i=>[-1,0,1].map(j=>[.12,b-.03,.12,i*(l/2-.06),(b-.03)/2,j*(w/2-.06)]))]),M3.dark(),0,0,0,q);
+        mesh(boxGeo(l-.08,th-.08,w-.08),M3.tank(),0,b+(th-.08)/2,0,q);const cap=mesh(new THREE.CylinderGeometry(.11,.11,.06,20),M3.black(),0,h-.05,0,q);
+        for(let i=0;i<=6;i++){const x=-l/2+.02+i*(l-.04)/6;cage.push([.018,th-.06,.018,x,b+th/2-.03,w/2-.01],[.018,th-.06,.018,x,b+th/2-.03,-w/2+.01])}
+        for(let i=1;i<5;i++){const z=-w/2+.02+i*(w-.04)/5;cage.push([.018,th-.06,.018,l/2-.01,b+th/2-.03,z],[.018,th-.06,.018,-l/2+.01,b+th/2-.03,z])}
+        for(let i=0;i<4;i++){const yy=b+.12+i*(th-.24)/3;cage.push([l,.02,.018,0,yy,w/2-.01],[l,.02,.018,0,yy,-w/2+.01],[.018,.02,w,l/2-.01,yy,0],[.018,.02,w,-l/2+.01,yy,0])}
+        mesh(merged(cage),M3.alu(),0,0,0,q)}
+      else{const b=h>.3?.144:0,gh=Math.max(.02,h-b);if(b)mesh(pal(l,w,b),M3.wood(),0,0,0,q);
+        mesh(boxGeo(l*.98,gh,w*.98,[.4,Math.max(.2,gh/Math.max(1,Math.round(gh/.3)))]),M3.carton(),0,b+gh/2,0,q)}
       y+=h});
-    const lb=labelSprite(String(no(it)));lb.position.set(0,y+0.28,0);g.add(lb);
-    T3.items.set(it.id,{g,it,cx,cz,h:y});
+    const lb=labelSprite(String(no(it)));lb.position.set(0,it.layers[it.layers.length-1].h/100+.24,0);lays[lays.length-1].add(lb);
+    T3.items.set(it.id,{g,it,cx,cz,h:y,lays});
   });
-  // Gurte: je Gurt 3 Abschnitte + Ratsche, Lage wird pro Bild berechnet
-  const sM=lam(0xef7d1a),unit=new THREE.BoxGeometry(0.05,1,0.012);
+  // --- Gurte: folgen der gespannten Linie über die höchsten Kanten ---
+  const unit=boxGeo(.05,1,.006,0);
+  const ratchet=(par,m)=>{const g=new THREE.Group();mesh(merged([[.075,.16,.012,0,0,.02],[.075,.012,.05,0,.07,.04],[.075,.012,.05,0,-.06,.04],[.05,.1,.03,0,0,.045]]),M3.steel(),0,0,0,g);par.add(g);return g};
+  const strip=m=>{const q=new THREE.Mesh(unit,m);q.castShadow=true;veh.add(q);return q};
   T3.straps=S.straps.map(st=>{const si=strapInfo(st);if(!si.cr.length)return null;
-    const segs=[0,1,2].map(()=>{const m=new THREE.Mesh(unit,sM);veh.add(m);return m});
-    const rat=box(0.08,0.16,0.1,0x9aa3ad,st.x/100,deck+0.25,W/2+0.08);
-    return{st,si,segs,rat}}).filter(Boolean);
-  const lM=lam(0xc2185b);
-  T3.lashes=S.lash.map(lashGeom).filter(x=>x&&!x.err).map(gm=>({gm,segs:gm.lines.map(()=>{const m=new THREE.Mesh(unit,lM);veh.add(m);return m})}));
+    return{st,si,segs:si.hull.slice(1).map(()=>strip(M3.strap())),rat:ratchet(veh)}}).filter(Boolean);
+  T3.lashes=S.lash.map(lashGeom).filter(x=>x&&!x.err).map(gm=>({gm,segs:gm.lines.map(()=>strip(M3.lash()))}));
   T3.hb=hb;T3.veh=veh;T3.road=road;scene.add(road);scene.add(veh);
-  T3.tgt.set(S.sim.view==="rear"?L:L*0.45,deck+0.9,0);
+  // Sonne: Schattenbereich auf die Fahrzeuglänge begrenzen, sonst werden die Schatten unscharf
+  const sc=T3.dl.shadow.camera,R=L/2+5;T3.dl.position.set(L/2-7,17,11);T3.dl.target.position.set(L/2-1.5,.5,0);sc.left=-R;sc.right=R;sc.top=8;sc.bottom=-8;sc.near=1;sc.far=45;sc.updateProjectionMatrix();
+  T3.tgt.set(S.sim.view==="rear"?L*.8:L*0.45-.8,deck+0.6,0);
   updateStraps(null,0);
   if(T3.lastView!==S.sim.view+S.veh){setView(S.sim.view);T3.lastView=S.sim.view+S.veh}else placeCam();
 }
-function seg(m,a,b){const d=new THREE.Vector3().subVectors(b,a),len=d.length();if(len<1e-4){m.visible=false;return}
-  m.visible=true;m.position.copy(a).addScaledVector(d,0.5);m.scale.set(1,len,1);m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),d.normalize())}
+const UPV=()=>new THREE.Vector3(0,1,0);
+function seg(m,a,b,wide){const d=new THREE.Vector3().subVectors(b,a),len=d.length();if(len<1e-4){m.visible=false;return}
+  m.visible=true;m.position.copy(a).addScaledVector(d,0.5);m.scale.set(1,len,1);
+  // Gurtbreite bleibt in Fahrtrichtung (wide), die flache Seite liegt an der Ladung an
+  const y=d.normalize(),x=(wide||new THREE.Vector3(1,0,0)).clone().addScaledVector(y,-(wide||new THREE.Vector3(1,0,0)).dot(y));if(x.lengthSq()<1e-4)x.set(0,0,1).addScaledVector(y,-y.z);x.normalize();
+  m.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x,y,new THREE.Vector3().crossVectors(x,y)))}
 function updateStraps(off,t){
-  const W=T3.W,deck=T3.deck;
+  const W=T3.W,deck=T3.deck,o=it=>(off&&off.get(it.id))||{dx:0,dz:0,fall:false,z:0},low=V().box?.05:-.12;
   T3.straps.forEach(s=>{
-    const o=it=>(off&&off.get(it.id))||{dx:0,dz:0,fall:false};
     // Gurt reißt, wenn Ladung herunterfällt oder mehr als 25 cm unter ihm wegrutscht
     if(s.si.cr.some(it=>{const q=o(it);return q.fall||Math.abs(q.dx)>0.25||Math.abs(q.dz)>0.25})){s.segs.forEach(m=>m.visible=false);s.rat.visible=false;return}
-    s.rat.visible=true;
-    const l=s.si.cr.reduce((a,b)=>b.y<a.y?b:a),r=s.si.cr.reduce((a,b)=>b.y+b.w>a.y+a.w?b:a),x=s.st.x/100;
-    const P0=new THREE.Vector3(x,deck-0.03,-W/2-0.08),P3=new THREE.Vector3(x,deck-0.03,W/2+0.08);
-    const P1=new THREE.Vector3(x+o(l).dx,deck+hgt(l)/100+0.012,l.y/100-W/2+o(l).dz),P2=new THREE.Vector3(x+o(r).dx,deck+hgt(r)/100+0.012,(r.y+r.w)/100-W/2+o(r).dz);
-    seg(s.segs[0],P0,P1);seg(s.segs[1],P1,P2);seg(s.segs[2],P2,P3)});
-  (T3.lashes||[]).forEach(z=>{const gm=z.gm,o=(off&&off.get(gm.it.id))||{dx:0,dz:0,fall:false};
-    if(o.fall||Math.abs(o.dx)>0.25||Math.abs(o.dz)>0.25){z.segs.forEach(m=>m.visible=false);return}
-    const V3=(q,mov)=>new THREE.Vector3(q.x/100+(mov?o.dx:0),deck+(q.z?q.z/100:-0.03),q.y/100-W/2+(mov?o.dz:0));
-    gm.lines.forEach(([a,b],i)=>seg(z.segs[i],V3(a,a.z>0),V3(b,b.z>0)))});
+    s.rat.visible=true;const x=s.st.x/100,n=s.si.hull.length;
+    const pts=s.si.hull.map((h,i)=>{const q=h.it?o(h.it):{dx:0,dz:0};return h.it?new THREE.Vector3(x+q.dx,deck+h.z/100+.008,h.y/100-W/2+q.dz+(i===1?-.008:i===n-2?.008:0)):new THREE.Vector3(x,deck+low,(i?1:-1)*(W/2+T3.lo))});
+    s.segs.forEach((m,i)=>seg(m,pts[i],pts[i+1]));
+    const a=pts[n-1],b=pts[n-2],k=Math.min(.45,.5/Math.max(.5,a.distanceTo(b)));s.rat.position.lerpVectors(a,b,k);s.rat.rotation.x=-Math.atan2(a.z-b.z,b.y-a.y)*1});
+  (T3.lashes||[]).forEach(z=>{const gm=z.gm,q=o(gm.it);
+    if(gm.items.some(i=>{const r=o(i);return r.fall||Math.abs(r.dx)>0.25||Math.abs(r.dz)>0.25})){z.segs.forEach(m=>m.visible=false);return}
+    const V3=(c,mov)=>new THREE.Vector3(c.x/100+(mov?q.dx:0),deck+(c.z?c.z/100:low),c.y/100-W/2+(mov?q.dz:0));
+    gm.lines.forEach(([a,b],i)=>seg(z.segs[i],V3(a,a.z>q.z&&a.z>0),V3(b,b.z>q.z&&b.z>0),new THREE.Vector3(0,1,0)))});
 }
-/* Fahrtest vorausberechnen */
+/* Fahrtest vorausberechnen: jedes Ladegut einzeln, Kräfte aus analyzeSec */
 function simPlan(){
-  const A=analyzeSec(),g=9.81,v0=S.sim.v0/3.6,brake=S.sim.scen==="brake",c=brake?0.8:0.5,fs=brake?DIR_F.fs:DIR_S.fs;
-  const T=brake?v0/(0.8*g):1.6,res=new Map(),ev=[],W=V().W,hf=brake&&A.head&&!A.head.ok;
-  const gs=A.groups.map(G=>{const mu=G.noMu?0.2:G.mu,rel=(brake?G.caps.fwd:G.caps.side)*10;
-    return{G,mu,a:Math.max(0,(G.M*g*(c-mu)-rel)/G.M)}});
-  const done=[],minX=G=>Math.min(...G.items.map(i=>i.x)),maxY=G=>Math.max(...G.items.map(i=>i.y+i.w));
-  gs.sort((p,q)=>brake?minX(p.G)-minX(q.G):maxY(q.G)-maxY(p.G));
-  for(const o of gs){const G=o.G,who=`Nr. ${rng(G.nums)}`;let sFree,mode="slide",a=o.a;
-    if(brake&&G.fwd&&A.head){if(hf){mode="head";sFree=0.3;a=2*0.3/Math.pow(T*0.6,2)}else{mode="block";sFree=0;a=0}}
+  const A=analyzeSec(),g=9.81,v0=S.sim.v0/3.6,brake=S.sim.scen==="brake",box=!!V().box,W=V().W,hwc=P().hw*100;
+  const T=brake?v0/(0.8*g):1.6,res=new Map(),ev=[],wf=A.walls.find(w=>!w.ok&&w.k===(brake?"fwd":"side"))||null,hf=brake&&!!wf;
+  const us=Object.values(A.R).map(r=>{const d=r.dirs[brake?0:1],fail=d.lv.find(q=>q.need>q.avail+.5);
+    return{r,it:r.it,held:d.held,q:fail||null,a:fail?(fail.need-fail.avail)*10/fail.mass:0,z:fail?fail.z:0,lvl:fail?fail.lvl:0}});
+  us.sort((p,q)=>brake?p.it.x-q.it.x:(q.it.y+q.it.w)-(p.it.y+p.it.w));
+  const done=[],gName=o=>o.r.straps.length||o.r.lash.length;
+  for(const o of us){const it=o.it,n=no(it),up=o.lvl>0;let sFree,mode="slide",a=o.a;
+    const inWall=wf&&wf.items.includes(it);
+    if(inWall&&o.held&&brake){mode="head";sFree=0.3;a=2*0.3/Math.pow(T*0.6,2)}
+    else if(o.held){mode=inWall?"wall":"block";sFree=0;a=0}
     else sFree=0.5*a*T*T;
     let allowed=Infinity,hit=null,gap0=99;
-    if(mode==="slide")for(const it of G.items){
-      let lim=brake?it.x/100:Infinity,w2=brake?"die Stirnwand":null,g0=brake?it.x:99;
-      for(const d of done){const q=d.it;
+    if(mode==="slide"){const mid=o.z+it.layers[o.lvl].h/2;   // ein Hindernis muss bis zur halben Höhe der rutschenden Lage reichen
+      if(brake){if(hwc>=mid){allowed=it.x/100;hit="die Stirnwand";gap0=it.x}}
+      else if(box&&hwc>=mid){allowed=(W-it.y-it.w)/100;hit="die Seitenwand";gap0=99}
+      for(const d of done){const q=d.it;if(hgt(q)<mid)continue;const ds=o.z>=d.z?d.s:0;
         if(brake){if(Math.min(q.y+q.w,it.y+it.w)-Math.max(q.y,it.y)<=1||q.x+q.l>it.x+1)continue;
-          const gap=it.x/100-((q.x+q.l)/100-d.s);if(gap<lim){lim=gap;w2=`Nr. ${no(q)}`;g0=it.x-q.x-q.l}}
+          const gap=it.x/100-((q.x+q.l)/100-ds);if(gap<allowed){allowed=gap;hit=`Nr. ${no(q)}`;gap0=it.x-q.x-q.l}}
         else{if(Math.min(q.x+q.l,it.x+it.l)-Math.max(q.x,it.x)<=1||q.y<it.y+it.w-1)continue;
-          const gap=(q.y+d.s*100)/100-(it.y+it.w)/100;if(gap<lim){lim=gap;w2=`Nr. ${no(q)}`;g0=q.y-it.y-it.w}}}
-      if(lim<allowed){allowed=lim;hit=w2;gap0=g0}}
+          const gap=(q.y+ds*100)/100-(it.y+it.w)/100;if(gap<allowed){allowed=gap;hit=`Nr. ${no(q)}`;gap0=q.y-it.y-it.w}}}}
     const s=Math.max(0,Math.min(sFree,allowed)),clamped=mode==="slide"&&sFree>allowed+0.01&&s>0.005;
-    const block=clamped&&hit!=="die Stirnwand"&&gap0<=2,impact=clamped&&!block;
-    const vImp=impact?Math.sqrt(2*a*s)*3.6:0,tStop=a>0?Math.sqrt(2*s/a):0;
-    let falls=[];
-    G.items.forEach(it=>{const r={s,a,tStop,fall:false,tf:0,vf:0};
-      if(!brake){const dE=(W-(it.y+it.w/2))/100;if(s>dE){r.fall=true;r.tf=Math.sqrt(2*dE/a);r.vf=a*r.tf;r.dE=dE;falls.push(no(it))}}
-      res.set(it.id,r);done.push({it,s})});
-    const cm=Math.round(s*100),kmh=Math.max(1,Math.round(vImp));let e;
-    if(mode==="block")e=["ok","block","bleibt stehen – Formschluss an der Stirnwand."];
+    const block=clamped&&hit.startsWith("Nr.")&&gap0<=2,impact=clamped&&!block,vImp=impact?Math.sqrt(2*a*s)*3.6:0;
+    const r={s,a,fall:false,tf:0,vf:0,lvl:o.lvl,z:o.z};
+    if(!brake&&!box){const dE=(W-(it.y+it.w/2))/100;if(s>dE){r.fall=true;r.tf=Math.sqrt(2*dE/a);r.vf=a*r.tf;r.dE=dE}}
+    res.set(it.id,r);done.push({it,s,z:o.z});
+    const cm=Math.round(s*100),kmh=Math.max(1,Math.round(vImp)),L_=up?`${it.layers.length-o.lvl>1?"Lagen ab":"Lage"} ${o.lvl+1} `:"",w=brake?"nach vorne":"zur Seite",tear=gName(o)&&cm>25?" Die Gurte reißen.":"";let e;
+    if(mode==="block")e=["ok","block",brake?"bleibt stehen, Formschluss an der Stirnwand.":"bleibt stehen, Formschluss an der Seitenwand."];
+    else if(mode==="wall")e=["bad","wall","drückt gegen die überlastete Seitenwand."];
     else if(mode==="head")e=["bad","head","drückt gegen die Stirnwand, die nachgibt. Die Ladung schiebt sich etwa 30 cm nach vorne."];
-    else if(falls.length)e=["bad","fall",`rutscht über die Ladeflächenkante und fällt vom Fahrzeug.${G.straps.length||G.lash.length?" Die Gurte reißen.":""}`];
-    else if(cm<2)e=["ok","hold"+(G.straps.length?"g":"r"),`bleibt stehen – ${G.lash.some(x=>x.L.type==="loopF"&&!x.err)&&brake?"die Kopfschlinge hält":G.straps.length||G.lash.length?"die Gurte halten":"die Reibung reicht"}.`];
-    const tear=(G.straps.length||G.lash.length)&&cm>25?" Die Gurte reißen.":"";
-    if(e);else if(block)e=["bad",`b${cm}${tear}`,`rutscht ${cm} cm ${brake?"nach vorne":"zur Seite"}, als Block zusammen mit der Ladung davor.${tear}`];
-    else e=["bad",`s${cm}|${impact?hit+kmh:""}${tear}`,`rutscht ${cm} cm ${brake?"nach vorne":"zur Seite"}${impact?` und prallt mit etwa ${kmh} km/h auf ${hit}`:""}.${tear}`];
-    const nums=e[1]==="fall"&&falls.length<G.items.length?falls:G.nums;
-    const ex=ev.find(x=>x.key===e[1]);if(ex)ex.nums.push(...nums);else ev.push({st:e[0],key:e[1],txt:e[2],nums:[...nums]});
+    else if(r.fall)e=["bad","fall"+L_,`${L_}rutscht über die Ladeflächenkante und fällt vom Fahrzeug.${gName(o)?" Die Gurte reißen.":""}`];
+    else if(cm<2&&a>0&&clamped===false&&sFree>.02)e=["bad","lean",`drückt ungesichert gegen ${hit}, dort ist kein Platz zum Rutschen.`];
+    else if(cm<2)e=["ok","hold"+(gName(o)?"g":"r"),`bleibt stehen, ${o.r.lash.some(x=>x.L.type==="loopF")&&brake?"die Kopfschlinge hält":gName(o)?"die Gurte halten":"die Reibung reicht"}.`];
+    else if(block)e=["bad",`b${cm}${L_}${tear}`,`${L_}rutscht ${cm} cm ${w}, zusammen mit der Ladung davor.${tear}`];
+    else e=["bad",`s${cm}|${L_}${impact?hit+kmh:""}${tear}`,`${L_}rutscht ${cm} cm ${w}${impact?` und prallt mit etwa ${kmh} km/h auf ${hit}`:""}.${tear}`];
+    const ex=ev.find(x=>x.key===e[1]);if(ex)ex.nums.push(n);else ev.push({st:e[0],key:e[1],txt:e[2],nums:[n]});
   }
   ev.forEach(x=>x.nums.sort((a,b)=>a-b));ev.sort((a,b)=>(a.st==="bad"?0:1)-(b.st==="bad"?0:1)||a.nums[0]-b.nums[0]);
-  return{res,ev:ev.map(x=>[x.st,`Nr. ${rng(x.nums)}: ${x.txt}`]),T,brake,hf,v0,A};
+  return{res,ev:ev.map(x=>[x.st,`Nr. ${rng(x.nums)}: ${x.txt}`]),T,brake,hf,wf,v0,A};
 }
 function play3D(){
   if(threeState!=="ok"){loadThree();toast("3D wird noch geladen …");return}
   if(!S.items.length){toast("Erst Ladung aufladen");return}
-  build3D();T3.plan=simPlan();T3.anim={t0:performance.now(),done:false};$("simOut").innerHTML="";
+  build3D();T3.plan=simPlan();
+  // rutscht nur die obere Lage, wandern ihre Körper in eine eigene Gruppe
+  T3.plan.res.forEach((r,id)=>{const o=T3.items.get(id);if(!o)return;o.mv=o.g;o.y0=T3.deck;
+    if(r.lvl>0){const u=new THREE.Group();u.position.set(o.cx,T3.deck+r.z/100,o.cz);T3.veh.add(u);o.lays.slice(r.lvl).forEach(q=>{q.position.y-=r.z/100;u.add(q)});o.mv=u;o.y0=T3.deck+r.z/100}});
+  T3.anim={t0:performance.now(),done:false};$("simOut").innerHTML="";
 }
 function loop(now){
   requestAnimationFrame(loop);
   if(!T3||S.mode!=="sim"||!T3.veh)return;
   const an=T3.anim;
-  if(an&&!an.done){
-    const P_=T3.plan,sl=S.sim.slow?3:1,t=(now-an.t0)/1000/sl,T=P_.T,g=9.81,off=new Map();
-    P_.res.forEach((r,id)=>{const o=T3.items.get(id);if(!o)return;
-      const d=r.a>0?Math.min(r.s,0.5*r.a*t*t):0;
-      if(P_.brake){o.g.position.x=o.cx-d;off.set(id,{dx:-d,dz:0,fall:false})}
-      else if(r.fall&&t>r.tf){const tt=t-r.tf,yd=Math.min(T3.deck,0.5*g*tt*tt),landed=yd>=T3.deck;
-        const tl=landed?Math.sqrt(2*T3.deck/g):tt;
-        o.g.position.z=o.cz+r.dE+r.vf*tl;o.g.position.y=T3.deck-yd;o.g.rotation.x=Math.min(Math.PI/2,2.6*tt);off.set(id,{dx:0,dz:0,fall:true})}
-      else{o.g.position.z=o.cz+d;off.set(id,{dx:0,dz:d,fall:false})}});
-    updateStraps(off,t);
-    if(P_.hf)T3.hb.rotation.z=Math.min(0.2,0.2*t/(T*0.6));
-    let dist,vNow;
-    if(P_.brake){const tc=Math.min(t,T);dist=P_.v0*tc-0.4*g*tc*tc;vNow=Math.max(0,P_.v0-0.8*g*t);
-      T3.veh.rotation.z=t<T?Math.min(0.014,t*0.05):Math.max(0,0.014*(1-(t-T)/0.4))}
-    else{dist=P_.v0*t;vNow=P_.v0;T3.veh.rotation.x=t<T?Math.min(0.035,t*0.08):Math.max(0,0.035*(1-(t-T)/0.5))}
-    T3.road.position.x=dist%12;
-    const h=$("hud");h.hidden=false;h.className="hud";
-    h.textContent=P_.brake?`Vollbremsung 0,8 g · ${Math.round(vNow*3.6)} km/h`:`Ausweichen 0,5 g seitlich · ${Math.round(vNow*3.6)} km/h`;
-    if(t>T+1.3){an.done=true;h.textContent=P_.brake?"Fahrzeug steht":"Manöver beendet";drawSimOut()}
+  if(an&&!an.done){T3.dirty=true;
+    const t=Math.max(0,(now-an.t0)/1000/(S.sim.slow?3:1));simStep(t);
+    if(t>T3.plan.T+1.3){an.done=true;$("hud").textContent=T3.plan.brake?"Fahrzeug steht":"Manöver beendet";drawSimOut()}
   }
+  if(!T3.dirty)return;T3.dirty=false;   // nur zeichnen, wenn sich etwas ändert (schont den Akku)
   T3.r.render(T3.scene,T3.cam);
+}
+/* Zustand t Sekunden nach Beginn des Manövers */
+function simStep(t){
+  const P_=T3.plan,T=P_.T,g=9.81,off=new Map();
+  P_.res.forEach((r,id)=>{const o=T3.items.get(id);if(!o)return;const m=o.mv;
+    const d=r.a>0?Math.min(r.s,0.5*r.a*Math.min(t,T)**2):0;
+    if(P_.brake){m.position.x=o.cx-d;off.set(id,{dx:-d,dz:0,fall:false,z:r.z})}
+    else if(r.fall&&t>r.tf){const tt=t-r.tf,yd=Math.min(o.y0,0.5*g*tt*tt),tl=yd>=o.y0?Math.sqrt(2*o.y0/g):tt;
+      m.position.z=o.cz+r.dE+r.vf*tl;m.position.y=o.y0-yd;m.rotation.x=Math.min(Math.PI/2,2.6*tt);if(yd>=o.y0)m.position.y=o.it.w/200;off.set(id,{dx:0,dz:0,fall:true,z:r.z})}
+    else{m.position.z=o.cz+d;off.set(id,{dx:0,dz:d,fall:false,z:r.z})}});
+  updateStraps(off,t);
+  if(P_.hf)T3.hb.rotation.z=Math.min(0.2,0.2*t/(T*0.6));
+  let dist,vNow;
+  if(P_.brake){const tc=Math.min(t,T);dist=P_.v0*tc-0.4*g*tc*tc;vNow=Math.max(0,P_.v0-0.8*g*t);
+    T3.veh.rotation.z=t<T?Math.min(0.014,t*0.05):Math.max(0,0.014*(1-(t-T)/0.4))}
+  else{dist=P_.v0*t;vNow=P_.v0;T3.veh.rotation.x=t<T?Math.min(0.035,t*0.08):Math.max(0,0.035*(1-(t-T)/0.5))}
+  T3.road.position.x=dist%48;
+  const h=$("hud");h.hidden=false;h.className="hud";
+  h.textContent=P_.brake?`Vollbremsung 0,8 g · ${Math.round(vNow*3.6)} km/h`:`Ausweichen 0,5 g seitlich · ${Math.round(vNow*3.6)} km/h`;
 }
 function drawSimOut(){
   const P_=T3&&T3.plan;
   if(!P_||!T3.anim||!T3.anim.done){$("simOut").innerHTML=`<p class="small muted">Tippe auf „Fahrtest abspielen“. Gerechnet wird mit den Gurten und Einstellungen aus Schritt 2.</p>`;return}
-  const bad=P_.ev.filter(e=>e[0]==="bad").length+(P_.hf?1:0);
-  const head=P_.hf?`<li><span class="pill bad">Achtung</span><span>Stirnwand überlastet: Sie hält die davorstehende Ladung nicht und verformt sich.</span></li>`:"";
+  const bad=P_.ev.filter(e=>e[0]==="bad").length+(P_.wf?1:0);
+  const head=P_.wf?`<li><span class="pill bad">Achtung</span><span>${P_.wf.name} überlastet: Sie hält die Ladung nicht und verformt sich.</span></li>`:"";
   $("simOut").innerHTML=`<div class="sum ${bad?"bad":"ok"}"><b class="big">${bad?"Ladung bewegt sich":"Ladung bleibt an ihrem Platz"}</b><span>${P_.brake?`Vollbremsung aus ${S.sim.v0} km/h`:`Ausweichen bei ${S.sim.v0} km/h`}</span></div>
     <ul class="events" style="margin-top:10px">${head}${P_.ev.map(([s,t])=>`<li><span class="pill ${s}">${s==="ok"?"OK":"Achtung"}</span><span>${t}</span></li>`).join("")}</ul>
-    <p class="small muted" style="margin-top:8px">Vereinfachte Darstellung für die Schulung: Jede Ladeeinheit rutscht als Ganzes, ${P_.brake?"die Bremsdauer ergibt sich aus 0,8 g Verzögerung":"die Querbeschleunigung von 0,5 g wirkt 1,6 Sekunden"}. Seitenplanen werden nicht als Sicherung gerechnet. Kippen und Verformen der Ladung werden nicht simuliert.</p>`;
+    <p class="small muted" style="margin-top:8px">Vereinfachte Darstellung für die Schulung: ${P_.brake?"die Bremsdauer ergibt sich aus 0,8 g Verzögerung":"die Querbeschleunigung von 0,5 g wirkt 1,6 Sekunden"}. Bei Stapeln kann auch nur die obere Lage rutschen. Seitenplanen werden nicht als Sicherung gerechnet. Kippen und Verformen der Ladung werden nicht simuliert.</p>`;
 }
 function draw3D(){
   if(S.mode!=="sim")return;
   if(threeState==="none"){loadThree();drawSimOut();return}
   if(threeState!=="ok")return;
-  T3.anim=null;T3.plan=null;$("hud").hidden=true;build3D();size3D();drawSimOut();
+  T3.anim=null;T3.plan=null;T3.dirty=true;$("hud").hidden=true;build3D();size3D();drawSimOut();
 }
 document.querySelectorAll("#scen button").forEach(b=>b.onclick=()=>{S.sim.scen=b.dataset.v;render()});
 document.querySelectorAll("#view button").forEach(b=>b.onclick=()=>{S.sim.view=b.dataset.v;document.querySelectorAll("#view button").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));save();if(T3&&T3.veh){setView(b.dataset.v);T3.lastView=S.sim.view+S.veh}});
