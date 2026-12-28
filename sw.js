@@ -1,6 +1,6 @@
 // Offline-Betrieb: App-Dateien werden zwischengespeichert.
 // Bei jedem Update die Versionsnummer erhöhen, dann holen sich alle Geräte die neue Fassung.
-const CACHE = "ladeplaner-v1";
+const CACHE = "ladeplaner-v5";
 const FILES = ["./", "./index.html", "./three.min.js", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", "./icon-maskable-512.png"];
 
 self.addEventListener("install", e => {
