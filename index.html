@@ -199,7 +199,7 @@ td.n{font-family:var(--mono);white-space:nowrap}
       <label class="field">Zustand<select id="cond"><option value="clean">besenrein und trocken</option><option value="wet">nass oder feucht</option><option value="dirty">verschmutzt (Sand, Späne)</option></select></label>
       <label class="field">Gurte (Vorspannkraft STF)<select id="stf"><option value="250">250 daN</option><option value="350">350 daN</option><option value="500">500 daN</option><option value="750">750 daN (Langhebelratsche)</option></select></label>
       <label class="field">Direktzurren: Zurrkraft LC<select id="lc"><option value="2000">2.000 daN</option><option value="2500">2.500 daN</option><option value="4000">4.000 daN</option></select></label>
-      <label class="field">Stirnwand<select id="body"><option value="L">Code L: 40 % Nutzlast, max. 5.000 daN</option><option value="XL">Code XL: 50 % Nutzlast</option><option value="none">nicht berücksichtigen</option></select></label>
+      <label class="field">Aufbau<select id="body"><option value="L">Code L: Stirnwand 40 % Nutzlast, max. 5.000 daN</option><option value="XL">Code XL: Stirnwand 50 %, Seite 40 %, hinten 30 %</option><option value="none">nicht berücksichtigen</option></select></label>
     </div>
     <label class="check"><input type="checkbox" id="arm"> Antirutschmatten unter allem Ladegut (μ 0,6, nur auf sauberer, trockener Ladefläche)</label>
     <label class="check" id="armLBox"><input type="checkbox" id="armL"> Matten auch zwischen gestapelten Lagen</label>
@@ -516,18 +516,24 @@ function legCap(leg,u,muP,LCe){
 }
 /* ----- Formschluss: bis zu welcher Höhe ist ein Stapel abgestützt? -----
    Eine Lage gilt als gehalten, wenn die Abstützung mindestens bis zu ihrer halben Höhe reicht. */
+/* Seiten- und Rückwand als Formschluss: Koffer mit festen Wänden oder geschlossener Aufbau nach Code XL.
+   Code XL (DIN EN 12642): Seite 40 %, hinten 30 % der Nutzlast, geprüft bis 3/4 der Höhe, nur ab μ 0,3,
+   Abstand zur Seite höchstens 8 cm, zum Heck höchstens 15 cm. Beim Curtainsider nach Code L hält die Plane hier nichts. */
+function bodyWalls(){const v=V(),xl=!v.body&&!v.open&&S.sec.body==="XL";
+  return xl?{xl,side:.4,rear:.3,gapR:15,h:Math.round(P().H*75)}:v.box?{xl,side:.3,rear:.25,maxR:3100,gapR:2,h:Math.round(P().hw*100)}:null}
 const heldTo=(it,h)=>{let z=0;for(const L of it.layers){if(h>=z+L.h/2)z+=L.h;else break}return z};
 function supports(){
-  const v=V(),p=P(),wall=Math.round(p.hw*100),R={fwd:{},side:{},rear:{}},bd=v.body||S.sec.body;
-  const chain=(D,seed,touch)=>{const q=[];S.items.forEach(i=>{D[i.id]=seed(i)?heldTo(i,wall):0;if(D[i.id])q.push(i)});
+  const v=V(),p=P(),wall=Math.round(p.hw*100),R={fwd:{},side:{},rear:{}},bd=v.body||S.sec.body,bw=bodyWalls(),muOk=i=>!bw.xl||muOf(i)>=0.3;
+  const chain=(D,seed,touch,top=wall)=>{const q=[];S.items.forEach(i=>{D[i.id]=seed(i)?heldTo(i,top):0;if(D[i.id])q.push(i)});
     while(q.length){const a=q.shift();for(const b of S.items){if(a===b||!touch(a,b)||Math.min(a.y+a.w,b.y+b.w)-Math.max(a.y,b.y)<10)continue;
       const h=heldTo(b,D[a.id]);if(h>D[b.id]){D[b.id]=h;q.push(b)}}}};
   chain(R.fwd,i=>bd!=="none"&&i.x<=2,(a,b)=>Math.abs(a.x+a.l-b.x)<=2);
-  // Seiten- und Rückwand zählen nur beim Koffer mit festen Wänden
-  chain(R.rear,i=>v.box&&i.x+i.l>=v.L-2,(a,b)=>Math.abs(b.x+b.l-a.x)<=2);
+  // Seiten- und Rückwand zählen nur, wenn der Aufbau dafür ausgelegt ist
+  S.items.forEach(i=>R.rear[i.id]=0);
+  if(bw)chain(R.rear,i=>muOk(i)&&i.x+i.l>=v.L-bw.gapR,(a,b)=>muOk(b)&&Math.abs(b.x+b.l-a.x)<=2,bw.h);
   S.items.forEach(it=>{const [y0,y1,row]=crossRow(it);
-    const h=row.length>1?Math.min(...row.filter(o=>o!==it).map(hgt)):wall;
-    R.side[it.id]=v.box&&v.W-(y1-y0)<=8?heldTo(it,Math.min(h,wall)):0});
+    const h=row.length>1?Math.min(...row.filter(o=>o!==it).map(hgt)):1e4;
+    R.side[it.id]=bw&&row.every(muOk)&&v.W-(y1-y0)<=8?heldTo(it,Math.min(h,bw.h)):0});
   return R;
 }
 /* Querreihe aus seitlich anliegender Ladung */
@@ -561,10 +567,12 @@ function analyzeSec(){
         z+=L.h});
       return{...d,...best,lv,held:SP[d.k][it.id]>=H-.5}});
     const worst=dirs.reduce((a,b)=>b.u>a.u?b:a),none=!straps.length&&!lash.length&&!walled;
-    const st=noMu||none||worst.u>1.0005?"bad":(straps.length<2&&!lash.some(x=>x.legs.length&&!behind(x))&&!walled&&!(lash.length&&!straps.length))?"warn":"ok";
+    // Reibung allein genügt nicht: Durch Vibration wandert die Ladung. Zur Seite und nach hinten braucht es Gurt, Direktzurrung oder Aufbauwand.
+    const miss=straps.length||none?[]:dirs.filter(d=>d.k!=="fwd"&&!d.held&&cap(d.k,0,mu0??0.2)<=0).map(d=>d.name);
+    const st=noMu||none||miss.length||worst.u>1.0005?"bad":(straps.length<2&&!hasD&&!walled)?"warn":"ok";
     // Wandkraft: was nach Reibung und Gurten übrig bleibt
     const rest=d=>SP[d.k][it.id]>0?m*G/10*Math.max(0,d.c-(mu0??0.2))-tieF(mu0??0.2,fvi,d.fs)-cap(d.k,0,mu0??0.2):0;
-    R[it.id]={behind:lash.length>0&&lash.every(behind),it,m,straps,lash,fvi,hasD,walled,noMu,none,mu:mu0,dirs,worst,st,rest:{fwd:rest(DIRS[0]),side:rest(DIRS[1]),rear:rest(DIRS[2])}};
+    R[it.id]={miss,behind:lash.length>0&&lash.every(behind),it,m,straps,lash,fvi,hasD,walled,noMu,none,mu:mu0,dirs,worst,st,rest:{fwd:rest(DIRS[0]),side:rest(DIRS[1]),rear:rest(DIRS[2])}};
   });
   // Für die Anzeige: Ladung unter denselben Gurten zu einer Zeile zusammenfassen
   const par={};items.forEach(i=>par[i.id]=i.id);const f=x=>par[x]===x?x:(par[x]=f(par[x]));
@@ -579,7 +587,7 @@ function analyzeSec(){
     const part=bad.straps.length?bad.straps.reduce((s,x)=>s+bad.m/sumM(x.cr),0)/bad.straps.length:1;
     const per=tieF(w.mu,Math.min(S.sec.stf,P().lpLC)*Math.sin(aAvg*RAD)*part,w.fs);
     return{items:its,straps,lash,noMu,bad,M:sumM(its),mu:noMu?null:Math.min(...rs.map(r=>r.mu)),fwd:rs.every(r=>r.dirs[0].held),walled:rs.every(r=>r.walled),
-      nums:its.map(no).sort((a,b)=>a-b),st:bad.st,none:bad.none,noneNums:rs.filter(r=>r.none).map(r=>no(r.it)).sort((a,b)=>a-b),aAvg,
+      nums:its.map(no).sort((a,b)=>a-b),st:bad.st,none:bad.none,miss:bad.worst.u<=1.0005&&bad.miss.length>0,missR:rs.filter(r=>r.miss.length&&r.worst.u<=1.0005),noneNums:rs.filter(r=>r.none).map(r=>no(r.it)).sort((a,b)=>a-b),aAvg,
       worst:{...w,name:w.name+(w.lvl?` (Lage ${w.lvl+1})`:"")},util:w.u,hasD:rs.every(r=>r.hasD),
       add:noMu?null:w.need>w.avail+0.5&&per>0?Math.ceil((w.need-w.avail)/per):0};
   }).sort((a,b)=>a.nums[0]-b.nums[0]);
@@ -588,7 +596,9 @@ function analyzeSec(){
   const wall=(k,name,cap,code)=>{const its=items.filter(i=>SP[k][i.id]>0);if(!its.length||its.some(i=>R[i.id].noMu))return;
     const rest=Math.max(0,its.reduce((s,i)=>s+R[i.id].rest[k],0));walls.push({k,name,code,items:its,Mf:sumM(its),rest,cap,ok:rest<=cap+0.5})};
   if(bd!=="none")wall("fwd","Stirnwand",bd==="L"?Math.min(0.4*Pl,5000):0.5*Pl,bd==="L"?"Code L":"Code XL");
-  if(V().box){wall("side","Seitenwand",0.3*Pl,"30 % Nutzlast");wall("rear","Rückwand",Math.min(0.25*Pl,3100),"25 % Nutzlast, max. 3.100 daN")}
+  const bw=bodyWalls();
+  if(bw){wall("side","Seitenwand",bw.side*Pl,(bw.xl?"Code XL, ":"")+`${bw.side*100} % Nutzlast`);
+    wall("rear","Rückwand",Math.min(bw.rear*Pl,bw.maxR||Infinity),(bw.xl?"Code XL, ":"")+`${bw.rear*100} % Nutzlast${bw.maxR?`, max. ${n0(bw.maxR)} daN`:""}`)}
   walls.filter(w=>!w.ok).forEach(w=>groups.forEach(g=>{if(g.st!=="bad"&&g.items.some(i=>w.items.includes(i))){g.st="bad";g.headFail=w.name}}));
   const stOf={};groups.forEach(g=>g.items.forEach(i=>stOf[i.id]=g.headFail?"bad":R[i.id].st));
   return{groups,walls,head:walls.find(w=>w.k==="fwd")||null,SI,LG,R,sup:new Set(items.filter(i=>SP.fwd[i.id]>=hgt(i)-.5).map(i=>i.id)),stOf};
@@ -753,11 +763,13 @@ function secNotes(A,N){
   A.groups.forEach(g=>{const who=`Nr. ${rng(g.nums)}`;
     if(g.noMu){const it=g.items.find(i=>muOf(i)==null)||g.items.find(i=>muLayer(i)==null);N("bad",`${who}: Für ${MATS[it.mat].name} auf ${FNAME[S.sec.floor]} gibt es ${S.sec.method==="vdi"?"nach VDI ":""}keinen Tabellenwert. Antirutschmatten verwenden${S.sec.method==="vdi"?" oder nach DIN rechnen":""}.`);return}
     if(g.noneNums.length){const m=g.noneNums.filter(n=>A.SI.some(s=>s.miss.some(i=>no(i)===n))),r=g.noneNums.filter(n=>!m.includes(n));
-      const h=V().box?r.filter(n=>A.R[S.items[n-1].id].dirs.some(d=>d.held)):[],k=r.filter(n=>!h.includes(n));
+      const h=bodyWalls()?r.filter(n=>A.R[S.items[n-1].id].dirs.some(d=>d.held)):[],k=r.filter(n=>!h.includes(n));
       if(k.length)N("bad",`Nr. ${rng(k)}: Kein Gurt. Diese Ladung ist ungesichert.`);
-      if(h.length)N("bad",`Nr. ${rng(h)}: ${[...new Set(h.flatMap(n=>A.R[S.items[n-1].id].dirs.filter(d=>!d.held).map(d=>d.name)))].join(" und ")} nicht abgestützt. Im Koffer die Lücke schließen oder mit Sperrbalken sichern. Sperrbalken rechnet die App noch nicht.`);
+      if(h.length)N("bad",`Nr. ${rng(h)}: ${[...new Set(h.flatMap(n=>A.R[S.items[n-1].id].dirs.filter(d=>!d.held).map(d=>d.name)))].join(" und ")} nicht abgestützt. ${V().box?"Im Koffer die Lücke schließen oder mit Sperrbalken sichern. Sperrbalken rechnet die App noch nicht.":"Lücke schließen oder Gurte setzen."}`);
       if(m.length)N("bad",`Nr. ${rng(m)}: Der Gurt berührt diese Ladung nicht, weil die Ladung daneben höher ist. Sie ist ungesichert.`);return}
-    if(g.headFail)return;
+    // je nach fehlender Richtung ein eigener Hinweis
+    [...new Set(g.missR.map(r=>r.miss.join(" und ")))].forEach(k=>N("bad",`Nr. ${rng(g.missR.filter(r=>r.miss.join(" und ")===k).map(r=>no(r.it)).sort((a,b)=>a-b))}: Eigener Gurt fehlt. ${k[0].toUpperCase()+k.slice(1)} hält nur die Reibung. Bei Vibrationen wandert die Ladung, auch auf Antirutschmatten.`));
+    if(g.headFail||g.miss)return;
     if(g.st==="bad"){const pct=g.util===Infinity?"":` (Ausnutzung ${n0(g.util*100)} %)`;
       N("bad",`${g.nums.length>1?`${who}, maßgebend Nr. ${no(g.bad.it)}`:who}: Sicherung reicht ${g.worst.name} nicht${pct}.${g.worst.lvl?" Die obere Lage rutscht auf der unteren.":g.worst.k==="fwd"?" Kein Formschluss nach vorne.":""} `+
         (g.add?`Mit Niederzurren wären ${g.nums.length>1?"je Ladegut ":""}etwa ${g.add} Gurt${g.add===1?"":"e"} mit ${stf} daN zusätzlich nötig.`:"")+
@@ -778,6 +790,7 @@ function secNotes(A,N){
   if(A.SI.some(s=>s.cr.length&&s.st.stf>P().lpLC))N("warn",`Die Zurrpunkte halten nur ${n0(P().lpLC)} daN. Stärker darf nicht vorgespannt werden, die App rechnet mit diesem Wert.`);
   if(S.lash.some(l=>l.lc>P().lpLC))N("tip",`Die Zurrpunkte halten nur ${n0(P().lpLC)} daN. Ein stärkerer Gurt bringt beim Direktzurren dann nichts mehr.`);
   A.walls.filter(w=>!w.ok).forEach(w=>N("bad",`${w.name} überlastet: Sie müsste ${n0(w.rest)} daN aufnehmen, zulässig sind ${n0(w.cap)} daN (${w.code}). Abhilfe: Antirutschmatten oder zusätzliche Gurte${w.k==="fwd"?" über die vorderen Reihen oder ein Aufbau mit stärkerer Stirnwand":""}.`));
+  if(bodyWalls()?.xl&&S.items.some(i=>muOf(i)<0.3))N("warn","Code XL: Bei μ unter 0,3 zählen Seiten- und Rückwand nicht als Sicherung.");
   const idle=A.SI.filter(s=>!s.cr.length);
   if(idle.length)N("warn",`${idle.length} Gurt${idle.length>1?"e liegen":" liegt"} über keiner Ladung (grau gestrichelt).`);
   const flat=A.SI.filter(s=>s.cr.length&&s.a<45);
@@ -802,12 +815,12 @@ function drawSec(A){
   const used=A.SI.filter(s=>s.cr.length).length+A.LG.filter(x=>!x.err).length;
   $("secSum").innerHTML=`<div class="sum ${cls}"><b class="big">${txt}</b><span>${used} Zurrung${used===1?"":"en"} · ${G_.length} Ladeeinheit${G_.length===1?"":"en"}${nBad?` · ${nBad} nicht ausreichend`:""}${badW.map(w=>` · ${w.name} überlastet`).join("")}</span></div>`;
   $("secTbl").innerHTML=`<thead><tr><th>Ladung Nr.</th><th>Masse</th><th style="text-transform:none">μ</th><th>Nach vorne</th><th>Sicherung</th><th>Ausnutzung</th><th>Ergebnis</th></tr></thead><tbody>`+
-    G_.map(g=>{const res=g.noMu?`<span class="pill bad">kein Reibwert</span>`:g.none?`<span class="pill bad">ungesichert</span>`:g.headFail?`<span class="pill bad">${g.headFail} zu schwach</span>`:g.st==="bad"?`<span class="pill bad">${g.lash.length||!g.add?"reicht nicht":`+${g.add} Gurt${g.add===1?"":"e"}`}</span>`:g.st==="warn"?`<span class="pill warn">nur 1 Gurt</span>`:`<span class="pill ok">gesichert</span>`;
-      return `<tr><td class="n" data-l="Nr.">${rng(g.nums)}</td><td class="n">${n0(g.M)} kg</td><td class="n" data-l="μ">${g.noMu?"–":nf(g.mu)}</td><td data-l="Vorne:">${g.fwd?"Formschluss Stirnwand":g.lash.some(x=>x.loop==="fwd"&&!x.err)?"Kopfschlinge":"Reibung + Gurte"}</td><td data-l="Sicherung:">${[g.walled&&V().box?"Formschluss im Koffer":"",g.straps.length?`${g.straps.length} Niederzurr${g.straps.length===1?"gurt":"gurte"} (⌀ ${Math.round(g.aAvg)}°)`:"",...g.lash.map(lashTitle)].filter(Boolean).join(", ")||"–"}</td><td class="n" data-l="Ausnutzung:">${g.noMu?"–":g.util===Infinity?`keine Sicherung ${g.worst.name}`:g.util<0.005?"0 %":`${n0(g.util*100)} % ${g.worst.name}`}</td><td>${res}</td></tr>`}).join("")+`</tbody>`;
+    G_.map(g=>{const res=g.noMu?`<span class="pill bad">kein Reibwert</span>`:g.none?`<span class="pill bad">ungesichert</span>`:g.headFail?`<span class="pill bad">${g.headFail} zu schwach</span>`:g.miss?`<span class="pill bad">Gurt fehlt</span>`:g.st==="bad"?`<span class="pill bad">${g.lash.length||!g.add?"reicht nicht":`+${g.add} Gurt${g.add===1?"":"e"}`}</span>`:g.st==="warn"?`<span class="pill warn">nur 1 Gurt</span>`:`<span class="pill ok">gesichert</span>`;
+      return `<tr><td class="n" data-l="Nr.">${rng(g.nums)}</td><td class="n">${n0(g.M)} kg</td><td class="n" data-l="μ">${g.noMu?"–":nf(g.mu)}</td><td data-l="Vorne:">${g.fwd?"Formschluss Stirnwand":g.lash.some(x=>x.loop==="fwd"&&!x.err)?"Kopfschlinge":"Reibung + Gurte"}</td><td data-l="Sicherung:">${[g.walled&&bodyWalls()?`Formschluss im ${V().box?"Koffer":"Aufbau (Code XL)"}`:"",g.straps.length?`${g.straps.length} Niederzurr${g.straps.length===1?"gurt":"gurte"} (⌀ ${Math.round(g.aAvg)}°)`:"",...g.lash.map(lashTitle)].filter(Boolean).join(", ")||"–"}</td><td class="n" data-l="Ausnutzung:">${g.noMu?"–":g.miss?"nur Reibung zur Seite oder nach hinten":g.util===Infinity?`keine Sicherung ${g.worst.name}`:g.util<0.005?"0 %":`${n0(g.util*100)} % ${g.worst.name}`}</td><td>${res}</td></tr>`}).join("")+`</tbody>`;
   $("secHead").innerHTML=A.walls.map(h=>{const q=h.cap?h.rest/h.cap:0,c=q>1.0005?"bad":q>.9?"warn":"";
     return `<div class="head" style="margin-bottom:8px"><span><b>${h.name}</b> (${h.code}) · ${n0(h.Mf)} kg stützen sich formschlüssig ab</span><span style="font:700 .9rem var(--mono);white-space:nowrap">${n0(h.rest)} / ${n0(h.cap)} daN</span><div class="bar ${c}"><i style="width:${Math.min(100,q*100)}%"></i></div></div>`}).join("")
     +(A.head||(V().body||S.sec.body)==="none"?"":`<p class="small muted">Keine Ladung steht formschlüssig an der Stirnwand.</p>`);
-  $("secBase").textContent=`Gerechnet nach ${meth}: Niederzurren gegen Rutschen, Beschleunigungsbeiwerte 0,8 nach vorne und 0,5 zur Seite und nach hinten. Steht eine Ladeeinheit über eine lückenlose Kette an der Stirnwand, übernimmt die Stirnwand die Richtung vorne. Eine gestapelte Lage gilt nur als abgestützt, wenn die Ladung oder Wand davor mindestens bis zu ihrer halben Höhe reicht.${V().box?" Im Koffer zählen auch Seiten- und Rückwand (30 % und 25 % der Nutzlast nach DIN EN 12642), wenn die Ladung lückenlos steht.":""} Winkel α aus Stapelhöhe und Abstand zum Zurrpunkt. Jede Ladung wird einzeln nachgewiesen, die Kraft eines Gurts verteilt sich nach Masse auf die Ladung, die er berührt. Beim Niederzurren braucht jedes Ladegut einen eigenen Gurt. Eine Kopfschlinge hält in ihrer Richtung auch Ladung, die bündig an der umschlungenen Reihe anliegt, zur Seite nicht. Direktzurren und Kopfschlinge: Jeder Gurtstrang hält mit LC · (cos α · cos β + μ · sin α), LC begrenzt durch die Zurrpunkte${S.sec.method==="din"?", μ mit Faktor 0,75 nach DIN EN 12195-1":" (VDI-Ansatz vorläufig, bitte gegenprüfen)"}. Ausnutzung über 100 % heißt: reicht nicht.${S.sec.method==="vdi"?" Die VDI-Reibwerte sind vorläufig.":""}`;
+  $("secBase").textContent=`Gerechnet nach ${meth}: Niederzurren gegen Rutschen, Beschleunigungsbeiwerte 0,8 nach vorne und 0,5 zur Seite und nach hinten. Steht eine Ladeeinheit über eine lückenlose Kette an der Stirnwand, übernimmt die Stirnwand die Richtung vorne. Eine gestapelte Lage gilt nur als abgestützt, wenn die Ladung oder Wand davor mindestens bis zu ihrer halben Höhe reicht.${bodyWalls()?.xl?" Code XL: Seiten- und Rückwand zählen mit 40 % und 30 % der Nutzlast (DIN EN 12642), wenn die Ladung bündig steht (seitlich höchstens 8 cm, hinten höchstens 15 cm Luft) und μ mindestens 0,3 beträgt. Maßgebend ist das Zertifikat des Fahrzeugs.":V().box?" Im Koffer zählen auch Seiten- und Rückwand (30 % und 25 % der Nutzlast nach DIN EN 12642), wenn die Ladung lückenlos steht.":""} Winkel α aus Stapelhöhe und Abstand zum Zurrpunkt. Jede Ladung wird einzeln nachgewiesen, die Kraft eines Gurts verteilt sich nach Masse auf die Ladung, die er berührt. Beim Niederzurren braucht jedes Ladegut einen eigenen Gurt. Reibung allein genügt nie, auch nicht mit Antirutschmatten: Zur Seite und nach hinten muss ein Gurt, eine Direktzurrung oder der Aufbau halten. Eine Kopfschlinge hält in ihrer Richtung auch Ladung, die bündig an der umschlungenen Reihe anliegt, zur Seite nicht. Direktzurren und Kopfschlinge: Jeder Gurtstrang hält mit LC · (cos α · cos β + μ · sin α), LC begrenzt durch die Zurrpunkte${S.sec.method==="din"?", μ mit Faktor 0,75 nach DIN EN 12195-1":" (VDI-Ansatz vorläufig, bitte gegenprüfen)"}. Ausnutzung über 100 % heißt: reicht nicht.${S.sec.method==="vdi"?" Die VDI-Reibwerte sind vorläufig.":""}`;
 }
 function nodeXY(n){if(n.p)return{x:n.p[0],y:n.p[1]?V().W+lpOut():-lpOut()};const it=S.items.find(i=>i.id===n.c[0]);const [x,y]=CORN(it)[n.c[1]];return{x,y}}
 const nodeEq=(a,b)=>!!(a&&b&&(a.p&&b.p?a.p[0]===b.p[0]&&a.p[1]===b.p[1]:a.c&&b.c?a.c[0]===b.c[0]&&a.c[1]===b.c[1]:false));
@@ -1302,7 +1315,7 @@ function updateStraps(off,t){
 }
 /* Fahrtest vorausberechnen: jedes Ladegut einzeln, Kräfte aus analyzeSec */
 function simPlan(){
-  const A=analyzeSec(),g=9.81,v0=S.sim.v0/3.6,brake=S.sim.scen==="brake",box=!!V().box,W=V().W,hwc=P().hw*100;
+  const A=analyzeSec(),g=9.81,v0=S.sim.v0/3.6,brake=S.sim.scen==="brake",box=!!bodyWalls(),W=V().W,hwc=P().hw*100;
   const T=brake?v0/(0.8*g):1.6,res=new Map(),ev=[],wf=A.walls.find(w=>!w.ok&&w.k===(brake?"fwd":"side"))||null,hf=brake&&!!wf;
   const us=Object.values(A.R).map(r=>{const d=r.dirs[brake?0:1],fail=d.lv.find(q=>q.need>q.avail+.5);
     return{r,it:r.it,held:d.held,q:fail||null,a:fail?(fail.need-fail.avail)*10/fail.mass:0,z:fail?fail.z:0,lvl:fail?fail.lvl:0}});
@@ -1327,13 +1340,13 @@ function simPlan(){
     const r={s,a,fall:false,tf:0,vf:0,lvl:o.lvl,z:o.z};
     if(!brake&&!box){const dE=(W-(it.y+it.w/2))/100;if(s>dE){r.fall=true;r.tf=Math.sqrt(2*dE/a);r.vf=a*r.tf;r.dE=dE}}
     res.set(it.id,r);done.push({it,s,z:o.z});
-    const cm=Math.round(s*100),kmh=Math.max(1,Math.round(vImp)),L_=up?`${it.layers.length-o.lvl>1?"Lagen ab":"Lage"} ${o.lvl+1} `:"",w=brake?"nach vorne":"zur Seite",tear=gName(o)&&cm>25?" Die Gurte reißen.":"";let e;
+    const cm=Math.round(s*100),kmh=Math.max(1,Math.round(vImp)),L_=up?`${it.layers.length-o.lvl>1?"Lagen ab":"Lage"} ${o.lvl+1} `:"",w=brake?"nach vorne":"zur Seite",tear=gName(o)&&cm>25?" Die Gurte reißen.":"";const tied=brake?gName(o):o.r.straps.length||(o.r.lash.length&&!o.r.miss.includes("zur Seite"));let e;
     if(mode==="block")e=["ok","block",brake?"bleibt stehen, Formschluss an der Stirnwand.":"bleibt stehen, Formschluss an der Seitenwand."];
     else if(mode==="wall")e=["bad","wall","drückt gegen die überlastete Seitenwand."];
     else if(mode==="head")e=["bad","head","drückt gegen die Stirnwand, die nachgibt. Die Ladung schiebt sich etwa 30 cm nach vorne."];
     else if(r.fall)e=["bad","fall"+L_,`${L_}rutscht über die Ladeflächenkante und fällt vom Fahrzeug.${gName(o)?" Die Gurte reißen.":""}`];
     else if(cm<2&&a>0&&clamped===false&&sFree>.02)e=["bad","lean",`drückt ungesichert gegen ${hit}, dort ist kein Platz zum Rutschen.`];
-    else if(cm<2)e=["ok","hold"+(gName(o)?"g":"r"),`bleibt stehen, ${o.r.lash.some(x=>x.loop==="fwd")&&brake?"die Kopfschlinge hält":gName(o)?"die Gurte halten":"die Reibung reicht"}.`];
+    else if(cm<2)e=["ok","hold"+(tied?"g":"r")+(!tied&&(o.r.miss.length||o.r.none)?"m":""),`bleibt stehen, ${o.r.lash.some(x=>x.loop==="fwd")&&brake?"die Kopfschlinge hält":tied?"die Gurte halten":"die Reibung reicht"}.${!tied&&(o.r.miss.length||o.r.none)?" Ohne eigenen Gurt kann sie aber durch Vibrationen wandern.":""}`];
     else if(block)e=["bad",`b${cm}${L_}${tear}`,`${L_}rutscht ${cm} cm ${w}, zusammen mit der Ladung davor.${tear}`];
     else e=["bad",`s${cm}|${L_}${impact?hit+kmh:""}${tear}`,`${L_}rutscht ${cm} cm ${w}${impact?` und prallt mit etwa ${kmh} km/h auf ${hit}`:""}.${tear}`];
     const ex=ev.find(x=>x.key===e[1]);if(ex)ex.nums.push(n);else ev.push({st:e[0],key:e[1],txt:e[2],nums:[n]});
